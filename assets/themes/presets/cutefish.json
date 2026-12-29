@@ -6,7 +6,7 @@
   ],
   "blurb": "Cutefish apps: a clean charcoal (or pale) sidebar with round glass window buttons and Cutefish icons, rounded covers, a blue Play pill and a floating pill player bar, in dark and light.",
   "source": "Cuterfish",
-  "accent": "#2f7cf6",
+  "accent": "system",
   "background": {
     "mode": "cover_static",
     "solid": "#1a1b1f",
@@ -201,7 +201,7 @@
     "search_look": {
       "height": 44,
       "max_px": 560,
-      "focus_color": "#2f7cf6",
+      "focus_color": "accent",
       "focus_ring": 3,
       "drop_radius": 16,
       "item_radius": 10,

@@ -102,25 +102,17 @@ fn shade(dst: &mut [f32; 4], x: f32, y: f32, w: f32, h: f32, dark: bool) {
     }
     let (distance, upright) = sdf(x, y);
     if distance >= 0.0 {
-        // The dark plate's hairline runs just outside the sides, fading out at the top
-        // and bottom as the outline turns.
-        if dark && distance < 0.25 {
-            over_black(dst, 0.65 * (1.0 - upright));
+        // The dark plate's hairline: a half-point band just outside the sides, fading out
+        // as the outline turns towards the top and bottom.
+        if dark && distance < 0.75 {
+            over_black(dst, 0.325 * (1.0 - upright) * (1.0 - distance / 0.75));
         }
         return;
     }
     let u = (x / w).clamp(0.0, 1.0);
     let v = (y / h).clamp(0.0, 1.0);
-    if dark {
-        // Aeri's dark pages are darker than Cutefish's title bars, where the toolkit's
-        // clear body shows the bar through it. A smoky grey base keeps the stock look:
-        // about 50 near the top and 67 near the bottom, whatever lies behind it.
-        let top = [46.0 / 255.0, 47.0 / 255.0, 51.0 / 255.0];
-        let bottom = [62.0 / 255.0, 63.0 / 255.0, 67.0 / 255.0];
-        let mid = [0, 1, 2].map(|k| top[k] * (1.0 - v) + bottom[k] * v);
-        over(dst, mid, 0.80);
-    }
-    // The body is clear glass: a sheen across it, lightest in the middle of its lower half.
+    // The body is clear glass, as the toolkit paints it in both modes: a sheen across it,
+    // lightest in the middle of its lower half.
     let body = if dark { 0.25 } else { 1.0 };
     over_white(dst, body * (0.04 + 0.16 * (1.0 - (2.0 * u - 1.0).abs())));
     let lower = if v <= 0.3 {
@@ -145,10 +137,14 @@ fn shade(dst: &mut [f32; 4], x: f32, y: f32, w: f32, h: f32, dark: bool) {
         let depth = (-distance).max(0.0);
         if depth < 8.0 && upright > 0.0 {
             let table = if v < 0.5 { DARK_TOP } else { DARK_BOTTOM };
-            over_white(dst, upright * stops(table, depth) / 255.0);
+            // The toolkit normalises this light by a dark title bar's own grey, so the
+            // inside of the top and bottom edges glows like the native window buttons.
+            let inside = (0.5 - distance).clamp(0.0, 1.0);
+            let over_dark = if v < 0.5 { 205.0 } else { 188.0 };
+            over_white(dst, inside * upright * stops(table, depth) / over_dark);
         }
-        if distance > -0.5 {
-            over_black(dst, 0.65 * (1.0 - upright));
+        if distance > -0.75 {
+            over_black(dst, 0.325 * (1.0 - upright) * (1.0 + distance / 0.75).clamp(0.0, 1.0));
         }
     }
 }
@@ -172,7 +168,9 @@ fn plate_image(px_w: usize, px_h: usize, w: f32, h: f32, dark: bool) -> ColorIma
                     }
                 }
             }
-            let byte = |v: f32| (v.clamp(0.0, 1.0) / (N * N) as f32 * 255.0).round() as u8;
+            // The sum of the N * N samples first, then clamped: clamping the sum would
+            // flatten every plate to its faintest sample.
+            let byte = |v: f32| ((v / (N * N) as f32).clamp(0.0, 1.0) * 255.0).round() as u8;
             pixels[py * px_w + px] = Color32::from_rgba_premultiplied(byte(acc[0]), byte(acc[1]), byte(acc[2]), byte(acc[3]));
         }
     }
@@ -227,15 +225,27 @@ pub fn ink(hover: f32) -> Color32 {
     ink_strength(0.72 + 0.28 * hover.clamp(0.0, 1.0))
 }
 
-/// The Cutefish back/forward pill: one 26-point glass pill, two 26-point segments split by
-/// a hairline, and the toolkit's chevrons (35% ink while disabled).
+/// The Cutefish back/forward pill in the flow: one 26-point glass pill, two segments split
+/// by a hairline, and the toolkit's chevrons (35% ink while disabled).
 pub fn nav_pill(ui: &mut Ui, back_on: bool, forward_on: bool) -> (egui::Response, egui::Response, Rect) {
     let d = 26.0;
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(d) * vec2(2.0, 1.0), Sense::hover());
+    let (back, fwd) = nav_plate(ui, rect, back_on, forward_on, 18.0);
+    (back, fwd, rect)
+}
+
+/// The same glass pill at `rect`: 22 points tall beside the round window buttons, on their
+/// row, whenever the sidebar is open or collapsed.
+pub fn nav_pill_at(ui: &mut Ui, rect: Rect, back_on: bool, forward_on: bool) -> (egui::Response, egui::Response) {
+    nav_plate(ui, rect, back_on, forward_on, 15.0)
+}
+
+fn nav_plate(ui: &mut Ui, rect: Rect, back_on: bool, forward_on: bool, hit_half: f32) -> (egui::Response, egui::Response) {
+    let d = rect.height();
     let back_r = Rect::from_min_size(rect.min, Vec2::splat(d));
     let fwd_r = Rect::from_min_size(pos2(rect.center().x, rect.top()), Vec2::splat(d));
-    let back_hit = Rect::from_min_max(pos2(back_r.left(), rect.center().y - 18.0), pos2(back_r.right(), rect.center().y + 18.0));
-    let fwd_hit = Rect::from_min_max(pos2(fwd_r.left(), rect.center().y - 18.0), pos2(fwd_r.right(), rect.center().y + 18.0));
+    let back_hit = Rect::from_min_max(pos2(back_r.left(), rect.center().y - hit_half), pos2(back_r.right(), rect.center().y + hit_half));
+    let fwd_hit = Rect::from_min_max(pos2(fwd_r.left(), rect.center().y - hit_half), pos2(fwd_r.right(), rect.center().y + hit_half));
     let mut back = super::widgets::named(ui.interact(back_hit, Id::unique("cf-nav-back"), Sense::click()), crate::tr!("nav-back")).on_hover_text(crate::tr!("nav-back"));
     let mut fwd = super::widgets::named(ui.interact(fwd_hit, Id::unique("cf-nav-forward"), Sense::click()), crate::tr!("nav-forward")).on_hover_text(crate::tr!("nav-forward"));
     if back_on {
@@ -249,22 +259,24 @@ pub fn nav_pill(ui: &mut Ui, back_on: bool, forward_on: bool) -> (egui::Response
     let dark = !theme::light();
     let tint = |a: f32| if dark { Color32::from_white_alpha((a * 255.0).round() as u8) } else { Color32::from_rgba_unmultiplied(0, 0, 0, (a * 255.0).round() as u8) };
     plate(ui, rect, 0.0, false);
+    let radius = (d * 0.5).round().min(127.0) as u8;
     let (db, df) = (back_on && back.is_pointer_button_down_on(), forward_on && fwd.is_pointer_button_down_on());
     let (ab, af) = (if db { 0.08 } else { 0.04 * hb }, if df { 0.08 } else { 0.04 * hf });
     if ab > 0.001 {
-        ui.painter().rect_filled(back_r, egui::CornerRadius { nw: 13, sw: 13, ..Default::default() }, tint(ab));
+        ui.painter().rect_filled(back_r, egui::CornerRadius { nw: radius, sw: radius, ..Default::default() }, tint(ab));
     }
     if af > 0.001 {
-        ui.painter().rect_filled(fwd_r, egui::CornerRadius { ne: 13, se: 13, ..Default::default() }, tint(af));
+        ui.painter().rect_filled(fwd_r, egui::CornerRadius { ne: radius, se: radius, ..Default::default() }, tint(af));
     }
     let divider = if dark { Color32::from_white_alpha(36) } else { Color32::from_rgba_unmultiplied(0, 0, 0, 31) };
-    ui.painter().vline(rect.center().x, (rect.top() + 6.0)..=(rect.bottom() - 6.0), egui::Stroke::new(1.0, divider));
+    let inset = (d * 0.24).round();
+    ui.painter().vline(rect.center().x, (rect.top() + inset)..=(rect.bottom() - inset), egui::Stroke::new(1.0, divider));
     let (back_ink, fwd_ink) = (if back_on { ink(hb) } else { ink_strength(0.35) }, if forward_on { ink(hf) } else { ink_strength(0.35) });
     super::vector::cutefish(ui, "cf-chevron-left", CHEVRON_LEFT, 16.0, 1.25, back_r.center(), 16.0, back_ink);
     super::vector::cutefish(ui, "cf-chevron-right", CHEVRON_RIGHT, 16.0, 1.25, fwd_r.center(), 16.0, fwd_ink);
-    super::widgets::focus_ring(ui, &back, back_r.shrink(1.0), 12.0);
-    super::widgets::focus_ring(ui, &fwd, fwd_r.shrink(1.0), 12.0);
-    (back, fwd, rect)
+    super::widgets::focus_ring(ui, &back, back_r.shrink(1.0), (d * 0.5 - 1.0).max(2.0));
+    super::widgets::focus_ring(ui, &fwd, fwd_r.shrink(1.0), (d * 0.5 - 1.0).max(2.0));
+    (back, fwd)
 }
 
 /// A 26-point glass plate with the toolkit's sidebar glyph, centered on `center`.

@@ -641,6 +641,16 @@ pub fn rail_w(app: &App) -> f32 {
     app.look().app.nav_item.rail_px.max(60.0).max(super::titlebar::rail_min())
 }
 
+/// The floating sidebar's inner left/right margin, 12 points open down to the value that
+/// leaves its collapsed content as wide as the rail's highlight is tall (a square), so the
+/// highlight and its icon sit centred in the panel.
+pub fn sidebar_inner_side(app: &App, t: f32) -> i8 {
+    let item = &app.look().app.nav_item;
+    let rail_h = if item.rail_labels { item.rail_height.unwrap_or(item.height.max(62.0)) } else { item.rail_height.unwrap_or(item.height) };
+    let target = ((rail_w(app) - 14.0 - rail_h) * 0.5).clamp(4.0, 12.0);
+    (12.0 - (12.0 - target) * t).round() as i8
+}
+
 /// Whether the sidebar shows as a rail: the listener's choice, turned around in a theme
 /// that starts as one, so the same button opens and closes it either way.
 pub fn is_rail(app: &App) -> bool {
@@ -698,7 +708,11 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     // sits 7 pt left of `ICON_X`: the column glides onto that centre as it collapses.
     let floating = matches!(app.look().app.sidebar, crate::preset::SidebarStyle::Floating);
     let rail_x = if floating {
-        ((rail_w - 38.0) * 0.5).max(8.0)
+        // The floating panel's inner side margin narrows as it collapses (see
+        // `sidebar_inner_side`), so its content becomes a square the height of the rail's
+        // highlight and the icon column lands on the panel's centre.
+        let inner = sidebar_inner_side(app, t) as f32;
+        (rail_w * 0.5 - 7.0 - inner).max(8.0)
     } else {
         ICON_X + (rail_w - item.rail_px.max(60.0)).max(0.0) * 0.5
     };
@@ -1373,13 +1387,38 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         }
         #[cfg(target_os = "macos")]
         ui.add_space((36.0 + ui.spacing().item_spacing.x) * sidebar_collapse(app, ui.ctx()));
-        let (back, forward, pill) = super::cutefish::nav_pill(ui, app.can_nav_back(), app.can_nav_forward());
-        if back.clicked() && app.can_nav_back() {
-            app.nav_back(ui.ctx());
-        }
-        if forward.clicked() && app.can_nav_forward() {
-            app.nav_forward();
-        }
+        // Cutefish's round window buttons are drawn on their own foreground layer, so the
+        // back/forward glass pill joins them there: always right beside them, on their row,
+        // whether the sidebar is open or collapsed.
+        let pill = if super::titlebar::sidebar_buttons_left() && super::titlebar::custom() && !cfg!(target_os = "macos") {
+            let screen = ui.ctx().content_rect();
+            let pill_rect = super::titlebar::round_nav_rect(screen);
+            let back_on = app.can_nav_back();
+            let fwd_on = app.can_nav_forward();
+            let (mut back_clicked, mut fwd_clicked) = (false, false);
+            egui::Area::new(egui::Id::unique("cutefish-nav-pill")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ui.ctx(), |ui| {
+                ui.set_clip_rect(screen);
+                let (back, fwd) = super::cutefish::nav_pill_at(ui, pill_rect, back_on, fwd_on);
+                back_clicked = back.clicked() && back_on;
+                fwd_clicked = fwd.clicked() && fwd_on;
+            });
+            if back_clicked {
+                app.nav_back(ui.ctx());
+            }
+            if fwd_clicked {
+                app.nav_forward();
+            }
+            pill_rect
+        } else {
+            let (back, forward, pill) = super::cutefish::nav_pill(ui, app.can_nav_back(), app.can_nav_forward());
+            if back.clicked() && app.can_nav_back() {
+                app.nav_back(ui.ctx());
+            }
+            if forward.clicked() && app.can_nav_forward() {
+                app.nav_forward();
+            }
+            pill
+        };
         if show_logo && cfg!(target_os = "macos") {
             brand(app, ui);
         }

@@ -311,6 +311,16 @@ pub const SIDEBAR_BUTTON_GAP: f32 = 6.0;
 pub const SIDEBAR_BUTTON_X: f32 = 22.0;
 pub const SIDEBAR_BUTTON_Y: f32 = 18.0;
 
+/// The gap from the last round window button to the back/forward glass pill beside it.
+pub const NAV_PILL_GAP: f32 = 8.0;
+
+/// The back/forward pill on the round window buttons' row, right beside them.
+pub fn round_nav_rect(screen: Rect) -> Rect {
+    let d = SIDEBAR_BUTTON_D;
+    let x = SIDEBAR_BUTTON_X + 3.0 * (d + SIDEBAR_BUTTON_GAP) - SIDEBAR_BUTTON_GAP + NAV_PILL_GAP;
+    Rect::from_min_size(pos2(screen.left() + x, screen.top() + SIDEBAR_BUTTON_Y), vec2(2.0 * d, d))
+}
+
 /// The classic window buttons' corner, the title bar's full height.
 fn classic_rect(ctx: &egui::Context) -> Option<Rect> {
     (custom() && shown(ctx)).then(|| {
@@ -423,7 +433,9 @@ pub fn left_gap(ctx: &egui::Context, row: Rect, normal: f32) -> f32 {
         }
     }
     if !cfg!(target_os = "macos") && sidebar_buttons_left() && own_row() && shown(ctx) {
-        let right = SIDEBAR_BUTTON_X + 3.0 * SIDEBAR_BUTTON_D + 2.0 * SIDEBAR_BUTTON_GAP;
+        let buttons_right = SIDEBAR_BUTTON_X + 3.0 * SIDEBAR_BUTTON_D + 2.0 * SIDEBAR_BUTTON_GAP;
+        // The app draws the back/forward pill right beside them: the row clears that too.
+        let right = if custom() { round_nav_rect(ctx.content_rect()).right() } else { buttons_right };
         let bottom = SIDEBAR_BUTTON_Y + SIDEBAR_BUTTON_D;
         if row.left() < right + 10.0 && row.top() < bottom && row.bottom() > SIDEBAR_BUTTON_Y {
             return (right + 10.0 - row.left()).max(normal);

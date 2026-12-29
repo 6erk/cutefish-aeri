@@ -543,15 +543,21 @@ fn desktop_is_cutefish() -> bool {
     })
 }
 
-/// Cutefish's own dark mode switch: `~/.config/cutefish/services.conf`, `[Appearance]`
-/// `DarkMode=true|false`. `None` when there is no such file or key (every desktop else).
+/// Cutefish's `~/.config/cutefish/services.conf`, when there is one.
 #[cfg(target_os = "linux")]
-fn cutefish_dark_mode() -> Option<bool> {
+fn cutefish_services_conf() -> Option<String> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
-    parse_cutefish_dark(&std::fs::read_to_string(base.join("cutefish").join("services.conf")).ok()?)
+    std::fs::read_to_string(base.join("cutefish").join("services.conf")).ok()
+}
+
+/// Cutefish's own dark mode switch: `~/.config/cutefish/services.conf`, `[Appearance]`
+/// `DarkMode=true|false`. `None` when there is no such file or key (every desktop else).
+#[cfg(target_os = "linux")]
+fn cutefish_dark_mode() -> Option<bool> {
+    parse_cutefish_dark(&cutefish_services_conf()?)
 }
 
 /// `[Appearance]` `DarkMode=` in Cutefish's `services.conf`; a key under another group or
@@ -574,6 +580,55 @@ fn parse_cutefish_dark(text: &str) -> Option<bool> {
         }
     }
     None
+}
+
+/// Cutefish's accent palette, in the order of `AccentColor` in its `services.conf`
+/// (`cutefish-toolkit`'s `ui/theme.h` `accent`).
+#[cfg(target_os = "linux")]
+const CUTEFISH_ACCENTS: [Color32; 7] = [
+    Color32::from_rgb(0x1a, 0x76, 0xff),
+    Color32::from_rgb(0xff, 0x5c, 0x6d),
+    Color32::from_rgb(0x35, 0xbf, 0x56),
+    Color32::from_rgb(0x82, 0x66, 0xff),
+    Color32::from_rgb(0xca, 0x64, 0xac),
+    Color32::from_rgb(0xfe, 0xa0, 0x42),
+    Color32::from_rgb(0x4f, 0x59, 0x6b),
+];
+
+/// The current Cutefish accent index, or -1 when there is none. Kept by
+/// `follow_system_scheme`, so the UI wakes the moment the desktop changes it.
+#[cfg(target_os = "linux")]
+static CUTEFISH_ACCENT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+/// `[Appearance]` `AccentColor=N` in Cutefish's `services.conf`, within its palette.
+#[cfg(target_os = "linux")]
+fn parse_cutefish_accent(text: &str) -> Option<i32> {
+    let mut appearance = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            appearance = line[1..line.len() - 1].trim().eq_ignore_ascii_case("Appearance");
+        } else if appearance && let Some((key, value)) = line.split_once('=') {
+            if key.trim().eq_ignore_ascii_case("AccentColor") {
+                return value.trim().parse::<i32>().ok().filter(|i| (0..CUTEFISH_ACCENTS.len() as i32).contains(i));
+            }
+        }
+    }
+    None
+}
+
+/// Cutefish's accent now: from its `services.conf`, or the default blue in a Cutefish
+/// session without that key. `None` off Cutefish.
+#[cfg(target_os = "linux")]
+fn cutefish_accent_now() -> Option<i32> {
+    cutefish_services_conf().and_then(|text| parse_cutefish_accent(&text)).or_else(|| desktop_is_cutefish().then_some(0))
+}
+
+/// The Cutefish accent as last heard, when there is one.
+#[cfg(target_os = "linux")]
+fn cutefish_accent() -> Option<Color32> {
+    let i = CUTEFISH_ACCENT.load(std::sync::atomic::Ordering::Relaxed);
+    usize::try_from(i).ok().and_then(|i| CUTEFISH_ACCENTS.get(i)).copied()
 }
 
 /// Follow the desktop's light or dark style, from the settings portal's `color-scheme`
@@ -601,6 +656,14 @@ pub fn follow_system_scheme(wake: impl Fn() + Copy + Send + 'static) {
             wake();
         }
     };
+    // Cutefish's accent colour, followed live too: its palette index from `services.conf`.
+    let set_accent = move |i: Option<i32>| {
+        let i = i.unwrap_or(-1);
+        if CUTEFISH_ACCENT.swap(i, Ordering::Relaxed) != i {
+            wake();
+        }
+    };
+    set_accent(cutefish_accent_now());
     let (asked, answer) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new().name("color-scheme".into()).spawn(move || {
         let Ok(bus) = dbus::blocking::Connection::new_session() else { return };
@@ -622,7 +685,7 @@ pub fn follow_system_scheme(wake: impl Fn() + Copy + Send + 'static) {
         // while it was gone. Every couple of seconds if it can't be listened to, or if it
         // has no answer at all (a portal without the setting; Cutefish's own file is read
         // then, and followed as it changes).
-        let every = Duration::from_secs(if heard && first.is_some() { 30 } else { 2 });
+        let every = Duration::from_secs(if cutefish { 1 } else if heard && first.is_some() { 30 } else { 2 });
         let mut read = Instant::now();
         loop {
             match every.checked_sub(read.elapsed()) {
@@ -637,6 +700,9 @@ pub fn follow_system_scheme(wake: impl Fn() + Copy + Send + 'static) {
                         None if cutefish => set(None),
                         // A portal that had an answer and now has none: keep what it said.
                         None => {}
+                    }
+                    if cutefish {
+                        set_accent(cutefish_accent_now());
                     }
                     read = Instant::now();
                 }
@@ -686,6 +752,12 @@ fn system_light() -> Option<bool> {
 /// Windows' settings shows without a restart. `None` off Windows or when the setting
 /// can't be read.
 pub fn system_accent() -> Option<Color32> {
+    // Cutefish's accent palette, followed live from its services.conf by
+    // `follow_system_scheme`; read straight from the atomic so a change shows at once.
+    #[cfg(target_os = "linux")]
+    if let Some(c) = cutefish_accent() {
+        return Some(c);
+    }
     use std::time::{Duration, Instant};
     type Shades = Option<[Color32; 2]>;
     static ACCENT: std::sync::Mutex<Option<(Instant, Shades)>> = std::sync::Mutex::new(None);
@@ -2194,6 +2266,20 @@ mod tests {
         assert_eq!(parse_cutefish_dark("[Battery]\nDarkMode=true\n"), None);
         assert_eq!(parse_cutefish_dark("[Appearance]\nDarkMode=maybe\n"), None);
         assert_eq!(parse_cutefish_dark(""), None);
+    }
+
+    /// Cutefish's accent palette index, read from its `services.conf`.
+    #[test]
+    fn cutefishs_accent_is_read_from_its_services_conf() {
+        let conf = "[Appearance]\nDarkMode=true\nAccentColor=2\n\n[Battery]\nAccentColor=4\n";
+        assert_eq!(parse_cutefish_accent(conf), Some(2));
+        assert_eq!(parse_cutefish_accent("[Appearance]\nAccentColor=0\n"), Some(0));
+        assert_eq!(parse_cutefish_accent("[Appearance]\nAccentColor=6\n"), Some(6));
+        assert_eq!(parse_cutefish_accent("[Appearance]\nAccentColor=7\n"), None);
+        assert_eq!(parse_cutefish_accent("[Battery]\nAccentColor=1\n"), None);
+        assert_eq!(parse_cutefish_accent(""), None);
+        assert_eq!(CUTEFISH_ACCENTS[0], Color32::from_rgb(0x1a, 0x76, 0xff));
+        assert_eq!(CUTEFISH_ACCENTS[6], Color32::from_rgb(0x4f, 0x59, 0x6b));
     }
 
     /// The Cutefish preset names a sidebar colour for each mode; the other built-ins,

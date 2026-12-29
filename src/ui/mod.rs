@@ -3439,6 +3439,13 @@ impl eframe::App for App {
             // below them (its top margin is shortened): a shorter inner top and a panel
             // moved down, so the buttons sit on the window behind it, not over its first row.
             let rounds = titlebar::sidebar_buttons_left() && !cfg!(target_os = "macos");
+            // As wide as it's drawn: the rail's width once collapsed.
+            let full_side = shell::sidebar_w(self, &ctx);
+            let collapse = shell::sidebar_collapse(self, &ctx);
+            let side_w = full_side - (full_side - shell::rail_w(self)) * collapse;
+            // The floating rail's inner side margin narrows with the collapse, so its nav
+            // highlight becomes a square and its icons sit centred in the panel.
+            let floating_inner = shell::sidebar_inner_side(self, collapse);
             let side_frame = match app_style.sidebar {
                 SidebarStyle::Glass => egui::Frame::new().fill(theme::sidebar_fill(side_alpha)).inner_margin(side_margin),
                 SidebarStyle::Transparent => egui::Frame::new().inner_margin(side_margin),
@@ -3448,12 +3455,8 @@ impl eframe::App for App {
                     .stroke(egui::Stroke::new(1.0, theme::glass_panel(0.08)))
                     .corner_radius(egui::CornerRadius::same(theme::panel_radius().max(12)))
                     .outer_margin(egui::Margin { left: 10, right: 4, top: if rounds { 46 } else { 10 } + below, bottom: 10 })
-                    .inner_margin(egui::Margin { left: 12, right: 12, top: if rounds { 8 } else { 14 }, bottom: 14 }),
+                    .inner_margin(egui::Margin { left: floating_inner, right: floating_inner, top: if rounds { 8 } else { 14 }, bottom: 14 }),
             };
-            // As wide as it's drawn: the rail's width once collapsed.
-            let full_side = shell::sidebar_w(self, &ctx);
-            let collapse = shell::sidebar_collapse(self, &ctx);
-            let side_w = full_side - (full_side - shell::rail_w(self)) * collapse;
             let side = egui::Panel::left("nav").resizable(false)
                 .exact_size(side_w)
                 .frame(side_frame)
