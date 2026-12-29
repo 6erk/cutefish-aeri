@@ -644,6 +644,9 @@ pub fn follow_system_scheme(wake: impl Fn() + Copy + Send + 'static) {
     use std::time::{Duration, Instant};
     let gnome = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|d| d.eq_ignore_ascii_case("GNOME")));
     let cutefish = desktop_is_cutefish();
+    // Follow the accent live whenever Cutefish's settings file exists, even outside a
+    // Cutefish session, so the startup and live answers always agree.
+    let follows_accent = cutefish || cutefish_services_conf().is_some();
     let set = move |v: Option<u64>| {
         let mut s = scheme(v, gnome || cutefish);
         if s == 0 {
@@ -685,7 +688,7 @@ pub fn follow_system_scheme(wake: impl Fn() + Copy + Send + 'static) {
         // while it was gone. Every couple of seconds if it can't be listened to, or if it
         // has no answer at all (a portal without the setting; Cutefish's own file is read
         // then, and followed as it changes).
-        let every = Duration::from_secs(if cutefish { 1 } else if heard && first.is_some() { 30 } else { 2 });
+        let every = Duration::from_secs(if follows_accent { 1 } else if heard && first.is_some() { 30 } else { 2 });
         let mut read = Instant::now();
         loop {
             match every.checked_sub(read.elapsed()) {
@@ -701,7 +704,7 @@ pub fn follow_system_scheme(wake: impl Fn() + Copy + Send + 'static) {
                         // A portal that had an answer and now has none: keep what it said.
                         None => {}
                     }
-                    if cutefish {
+                    if follows_accent {
                         set_accent(cutefish_accent_now());
                     }
                     read = Instant::now();

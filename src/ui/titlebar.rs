@@ -163,7 +163,7 @@ pub fn set_fullscreen(ctx: &egui::Context, on: bool) {
 }
 
 /// The app's top row is the title bar now: not in full screen.
-fn shown(ctx: &egui::Context) -> bool {
+pub(super) fn shown(ctx: &egui::Context) -> bool {
     own_row() && !ctx.data(|d| d.get_temp::<bool>(Id::unique("titlebar-fullscreen")).unwrap_or(false)) && !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
 }
 

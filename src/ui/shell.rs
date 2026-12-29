@@ -1390,7 +1390,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         // Cutefish's round window buttons are drawn on their own foreground layer, so the
         // back/forward glass pill joins them there: always right beside them, on their row,
         // whether the sidebar is open or collapsed.
-        let pill = if super::titlebar::sidebar_buttons_left() && super::titlebar::custom() && !cfg!(target_os = "macos") {
+        let pill = if super::titlebar::sidebar_buttons_left() && super::titlebar::custom() && super::titlebar::shown(ui.ctx()) && !cfg!(target_os = "macos") {
             let screen = ui.ctx().content_rect();
             let pill_rect = super::titlebar::round_nav_rect(screen);
             let back_on = app.can_nav_back();
