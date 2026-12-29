@@ -44,7 +44,7 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
     // and around a floating bar it shows the whole way.
     let sheet = screen.translate(vec2(0.0, screen.height() * (1.0 - t)));
     // Its content, where it sits once the sheet is up: above the bar, moving with the sheet.
-    let content_h = if app.fullscreen { screen.height() } else { screen.height() - app.bar_height() };
+    let content_h = if app.fullscreen || side_controls(app, ctx) { screen.height() } else { screen.height() - app.bar_height() };
     let rect = Rect::from_min_size(sheet.min, vec2(sheet.width(), content_h));
     let video_only = app.fullscreen && app.video_full;
     let video_only = video_only.then(|| app.shown_video().cloned()).flatten();
@@ -96,6 +96,13 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
                 super::bar_swipe::swipe(app, ctx, rect, "now-playing", Some(sheet_id));
             }
         });
+}
+
+/// A theme whose now-playing controls (progress, transport, volume) sit under the song
+/// in the cover's column: the player bar steps aside while it's up. Only in a window tall
+/// enough to hold them; a shorter one keeps the bar.
+pub(crate) fn side_controls(app: &App, ctx: &egui::Context) -> bool {
+    app.look().now_playing.side_controls && app.np_open && !app.fullscreen && ctx.content_rect().height() >= 760.0
 }
 
 /// A full-bleed cover behind the lyrics-only layout (reCover): it's there for the panel.
@@ -446,8 +453,14 @@ fn extras_hovered(pointer: Option<egui::Pos2>, near: Rect, switch_at: Option<Rec
 fn classic_header(app: &mut App, ui: &mut Ui, header: Rect, heard: &crate::model::Track, lyrics_menu: bool, no_lyrics: bool, video_mode: bool, title_badge: bool, switch_at: Option<Rect>) -> Rect {
     // Its own id: the covers and cards drawn before it come and go, which would shift its buttons' ids (and lose focus).
     let mut hui = ui.new_child(egui::UiBuilder::new().scope_id(egui::Id::unique("np-header")).max_rect(header).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    // macOS: past the traffic lights, which stay over now playing.
-    let gap = super::titlebar::left_gap(hui.ctx(), hui.max_rect(), 0.0);
+    // macOS: past the traffic lights, which stay over now playing. And clear of the round
+    // window buttons at the window's top left.
+    let mut gap = super::titlebar::left_gap(hui.ctx(), hui.max_rect(), 0.0);
+    if super::titlebar::sidebar_buttons_left() {
+        use super::titlebar::{SIDEBAR_BUTTON_D, SIDEBAR_BUTTON_GAP, SIDEBAR_BUTTON_X};
+        let end = hui.ctx().content_rect().left() + SIDEBAR_BUTTON_X + 3.0 * SIDEBAR_BUTTON_D + 2.0 * SIDEBAR_BUTTON_GAP + 10.0;
+        gap = gap.max((end - header.left()).max(0.0));
+    }
     if gap > 0.0 {
         hui.add_space(gap);
     }
@@ -572,23 +585,30 @@ fn header_extras(app: &mut App, ui: &mut Ui, full_w: f32, t: f32, alpha: f32, co
         app.np_tab = if app.np_tab == NpTab::Related { NpTab::Art } else { NpTab::Related };
     }
     // Both this and Lyrics can be on with Settings › Appearance › Up next beside lyrics.
-    let up = chip(ui, crate::tr!("ui-up-next"), app.np_tab == NpTab::UpNext || (app.queue_open && app.queue_beside()));
-    if up.clicked() {
-        app.toggle_queue();
-    }
-    // A song without lyrics: the chip is off and does nothing, but the choice stays
-    // Lyrics so the next song that has them shows them.
-    let lyr = ui.scope(|ui| {
-        if no_lyrics {
-            ui.disable();
-            ui.multiply_opacity(0.45);
+    // A theme with the controls under the song shows these two as a pill over the lyrics
+    // column instead.
+    let column_tabs = app.look().now_playing.side_controls && !app.fullscreen;
+    let mut tabs_focused = false;
+    if !column_tabs {
+        let up = chip(ui, crate::tr!("ui-up-next"), app.np_tab == NpTab::UpNext || (app.queue_open && app.queue_beside()));
+        if up.clicked() {
+            app.toggle_queue();
         }
-        chip(ui, crate::tr!("settings-lyrics"), app.np_tab == NpTab::Lyrics && !no_lyrics).on_disabled_hover_text(if video_mode { crate::tr!("player-video-lyrics") } else { crate::tr!("player-no-lyrics") })
-    });
-    if lyr.inner.clicked() {
-        app.toggle_lyrics();
+        // A song without lyrics: the chip is off and does nothing, but the choice stays
+        // Lyrics so the next song that has them shows them.
+        let lyr = ui.scope(|ui| {
+            if no_lyrics {
+                ui.disable();
+                ui.multiply_opacity(0.45);
+            }
+            chip(ui, crate::tr!("settings-lyrics"), app.np_tab == NpTab::Lyrics && !no_lyrics).on_disabled_hover_text(if video_mode { crate::tr!("player-video-lyrics") } else { crate::tr!("player-no-lyrics") })
+        });
+        if lyr.inner.clicked() {
+            app.toggle_lyrics();
+        }
+        tabs_focused = up.has_focus() || lyr.inner.has_focus();
     }
-    focused |= up.has_focus() || rel.has_focus() || lyr.inner.has_focus() || com.is_some_and(|c| c.has_focus());
+    focused |= tabs_focused || rel.has_focus() || com.is_some_and(|c| c.has_focus());
     // Sing, left of Lyrics: songs with lyrics or not.
     focused |= super::sing::chip(app, ui, compact);
     // Leftmost, and quieter than the tabs: what the audio playing is. A click opens Song info.
@@ -1034,6 +1054,14 @@ fn np_content(app: &mut App, ui: &mut Ui, content: Rect, track: &crate::model::T
         let bottom = (rect.bottom() - bottom).max(top);
         Rect::from_min_max(pos2(rect.left(), top), pos2(rect.right(), bottom))
     });
+    // The Lyrics / Up next pill over the lyrics column, as a player's own page has it.
+    let rect = if look.now_playing.side_controls && !app.fullscreen && !stacked_portrait {
+        let tabs = Rect::from_center_size(pos2(rect.center().x, rect.top() + 22.0), vec2(212.0, 38.0));
+        np_tabs(app, ui, tabs);
+        rect.with_min_y(rect.top() + 54.0)
+    } else {
+        rect
+    };
     // Switching between Lyrics, Up next and Comments: the old one fades out over the first 55%,
     // the new one fades in and rises into place from a third of the way.
     for (tab, key) in [(NpTab::Lyrics, "np-tab-lyrics"), (NpTab::UpNext, "np-tab-upnext"), (NpTab::Related, "np-tab-related"), (NpTab::Comments, "np-tab-comments")] {
@@ -1783,6 +1811,10 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
         // Each artist opens their own page (features included).
         widgets::linked_text(ui, pos2(artist_x, title_y + title_px * 1.4), &line, &track.artists, artist_font, theme::with_alpha(theme::text_dim(), np.artist_alpha), w, &mut app.actions);
     }
+    if np.side_controls && !app.fullscreen && ui.ctx().content_rect().height() >= 760.0 {
+        let top = art.bottom() + 22.0 + title_px * 1.4 + artist_px * 1.55 + 10.0;
+        side_controls_block(app, ui, art.left(), art.right(), top, col.bottom());
+    }
     if no_lyrics && app.np_tab == NpTab::Lyrics {
         // A brief note, faded out after a few seconds.
         let since = ui.ctx().memory_mut(|m| *m.data.get_temp_mut_or_insert_with(egui::Id::unique(("no-lyrics", &track.id)), || now));
@@ -1808,6 +1840,154 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
                 ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(if wait > 0.0 { wait } else { 0.033 }));
             }
         }
+    }
+}
+
+/// The Lyrics / Up next pill over the lyrics column: the active half in the accent, the
+/// other plain, in a soft rounded capsule.
+fn np_tabs(app: &mut App, ui: &mut Ui, tabs: Rect) {
+    let white = Color32::WHITE;
+    let accent = app.accent_color();
+    let radius = tabs.height() / 2.0;
+    ui.painter().rect_filled(tabs, radius, theme::shade(0.34));
+    ui.painter().rect_stroke(tabs, radius, egui::Stroke::new(1.0, theme::glass(0.10)), egui::StrokeKind::Inside);
+    let half = (tabs.width() - 8.0) / 2.0;
+    let labels = [(NpTab::Lyrics, crate::tr!("settings-lyrics")), (NpTab::UpNext, crate::tr!("ui-up-next"))];
+    for (i, (tab, label)) in labels.into_iter().enumerate() {
+        let r = Rect::from_min_size(pos2(tabs.left() + 4.0 + i as f32 * half, tabs.top() + 4.0), vec2(half, tabs.height() - 8.0));
+        let resp = named(ui.interact(r, ui.scope_id().with(("np-tab-pill", i)), Sense::click()), label)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.14);
+        let selected = if tab == NpTab::Lyrics { app.np_tab == NpTab::Lyrics } else { app.np_tab == NpTab::UpNext || (app.queue_open && app.queue_beside()) };
+        let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.18);
+        if h > 0.0 || s > 0.0 {
+            let fill = theme::lerp_color(theme::with_alpha(white, 0.07 + 0.08 * h), accent, s);
+            ui.painter().rect_filled(r, r.height() / 2.0, fill);
+        }
+        let fg = theme::lerp_color(theme::with_alpha(white, 0.72 + 0.22 * h), white, s);
+        let font = theme::semibold(13.5);
+        let text = ui.painter().layout_no_wrap(label.to_owned(), font, fg);
+        ui.painter().galley(r.center() - text.size() / 2.0, text, fg);
+        if resp.clicked() {
+            if tab == NpTab::Lyrics {
+                app.toggle_lyrics();
+            } else {
+                app.toggle_queue();
+            }
+        }
+    }
+}
+
+/// The now-playing controls under the song in the cover's column: a thin progress line
+/// with its times, the transport row and a volume line, as a player's own page shows them.
+fn side_controls_block(app: &mut App, ui: &mut Ui, left: f32, right: f32, top: f32, bottom: f32) {
+    let w = right - left;
+    if w < 230.0 || bottom - top < 124.0 {
+        return;
+    }
+    let white = Color32::WHITE;
+    let dim = theme::with_alpha(white, 0.78);
+    let cx = (left + right) / 2.0;
+    let accent = app.accent_color();
+    // Progress: the position and length at its ends, the line between them.
+    let status = app.audio.status.clone();
+    let live = app.is_live();
+    let total = if live { 0.0 } else { status.duration().map_or(0.0, |d| d.as_secs_f32()) };
+    let pos = app.seek_drag.unwrap_or(status.position_smooth().as_secs_f32()).min(total.max(0.0));
+    let time_font = theme::regular(12.0);
+    let line_y = top + 9.0;
+    let time_w = 42.0;
+    let times = w >= 330.0 && !live;
+    let lx = if times { left + time_w + 10.0 } else { left };
+    let rx = if times { right - time_w - 10.0 } else { right };
+    if times {
+        widgets::time_at(ui, pos2(left, line_y), egui::Align2::LEFT_CENTER, &super::fmt_time(pos as u32), time_font.clone(), dim);
+        widgets::time_at(ui, pos2(right, line_y), egui::Align2::RIGHT_CENTER, &super::fmt_end(pos, total, app.time_left), time_font, dim);
+    }
+    let hit = Rect::from_min_max(pos2(lx, line_y - 9.0), pos2(rx, line_y + 9.0));
+    let _ = seek_line(app, ui, hit, ui.scope_id().with("np-side-seek"), (pos, total), white);
+    // Transport: shuffle, previous, play, next and repeat.
+    let cy = line_y + 48.0;
+    let playing = app.playing();
+    let ctl = |ui: &mut Ui, dx: f32, glyph: char, name: &str, active: bool, size: f32| -> bool {
+        let r = Rect::from_center_size(pos2(cx + dx, cy), Vec2::splat(size + 16.0));
+        let resp = named(ui.interact(r, ui.scope_id().with(("np-side-ctl", name)), Sense::click()), name)
+            .on_hover_text(name)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.14);
+        if resp.hovered() || resp.is_pointer_button_down_on() {
+            ui.painter().circle_filled(r.center(), (size + 16.0) / 2.0, theme::shade(0.16));
+        }
+        if active {
+            ui.painter().circle_filled(pos2(r.center().x, r.bottom() - 1.0), 2.0, accent);
+        }
+        let fg = if active { white } else { theme::lerp_color(dim, white, h) };
+        widgets::icon_at(ui, r.center(), glyph, size, fg);
+        resp.clicked()
+    };
+    let smart_ok = app.smart_shuffle_enabled && !app.phone_plays();
+    let mode = if app.queue.shuffled() {
+        if smart_ok && app.smart_shuffle { super::ShuffleState::Smart } else { super::ShuffleState::On }
+    } else {
+        super::ShuffleState::Off
+    };
+    if ctl(ui, -98.0, icon::SHUFFLE, crate::tr!("ui-shuffle"), mode != super::ShuffleState::Off, 19.0) {
+        let next = match (mode, smart_ok) {
+            (super::ShuffleState::Off, _) => super::ShuffleState::On,
+            (super::ShuffleState::On, true) => super::ShuffleState::Smart,
+            (super::ShuffleState::On, false) | (super::ShuffleState::Smart, _) => super::ShuffleState::Off,
+        };
+        app.actions.push(Action::SetShuffleMode(next));
+    }
+    if ctl(ui, -50.0, icon::SKIP_BACK, crate::tr!("ui-previous"), false, 22.0) {
+        app.prev();
+    }
+    // Play and pause: a disc in the accent, like the player bar's.
+    let pr = Rect::from_center_size(pos2(cx, cy), Vec2::splat(56.0));
+    let play_name = if playing || app.buffering { crate::tr!("ui-pause") } else { crate::tr!("ui-play") };
+    let presp = named(ui.interact(pr, ui.scope_id().with("np-side-play"), Sense::click()), play_name)
+        .on_hover_text(play_name)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let ph = theme::anim_bool(ui.ctx(), presp.id.with("h"), presp.hovered(), 0.15);
+    let disc = 25.0 * if presp.is_pointer_button_down_on() { 0.94 } else { 1.0 + 0.06 * ph };
+    ui.painter().circle_filled(pr.center(), disc, accent);
+    let glyph_color = theme::on_fill(accent);
+    let morph = theme::anim_bool(ui.ctx(), "np-side-play-morph", playing || app.buffering, 0.18);
+    if app.buffering {
+        widgets::pause_bars(ui, pr.center(), 8.0, glyph_color);
+    } else if morph > 0.5 {
+        widgets::pause_bars(ui, pr.center(), 8.0 * (2.0 * morph - 1.0).max(0.4), glyph_color);
+    } else {
+        widgets::play_triangle(ui, pr.center(), 9.0 * (1.0 - 2.0 * morph).max(0.4), glyph_color);
+    }
+    if presp.clicked() {
+        app.toggle();
+    }
+    if ctl(ui, 50.0, icon::SKIP_FORWARD, crate::tr!("ui-next"), false, 22.0) {
+        app.next();
+    }
+    let (rep_icon, rep_on) = match app.queue.repeat {
+        super::Repeat::Off => (icon::REPEAT, false),
+        super::Repeat::All => (icon::REPEAT, true),
+        super::Repeat::One => (icon::REPEAT_1, true),
+    };
+    if ctl(ui, 98.0, rep_icon, crate::tr!("ui-repeat"), rep_on, 19.0) {
+        app.queue.repeat = app.queue.repeat.next();
+    }
+    // Volume: the speaker at the start of a thin line to the column's end.
+    let vy = cy + 50.0;
+    if vy + 12.0 <= bottom {
+        let vol = app.audio.volume();
+        let speaker = if vol <= 0.0 {
+            icon::VOLUME_X
+        } else if vol < 0.5 {
+            icon::VOLUME_1
+        } else {
+            icon::VOLUME_2
+        };
+        widgets::icon_at(ui, pos2(left + 9.0, vy), speaker, 18.0, dim);
+        let slider = Rect::from_min_max(pos2(left + 34.0, vy - 9.0), pos2(right, vy + 9.0));
+        super::shell::volume_slider(app, ui, slider, "np-side-volume");
     }
 }
 

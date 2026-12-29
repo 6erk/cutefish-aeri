@@ -3263,6 +3263,9 @@ impl eframe::App for App {
         // Once now playing has slid all the way up it hides everything but the player
         // bar, so the pages and the full-screen background under it aren't drawn.
         let covered = !self.fullscreen && np >= 1.0;
+        // A theme with the now-playing controls under the song: the player bar steps
+        // aside while its sheet is up.
+        let np_side = nowplaying::side_controls(self, &ctx);
         titlebar::set_fullscreen(&ctx, self.fullscreen);
         titlebar::set_classic(&ctx, self.classic_titlebar);
         titlebar::sync(&ctx, layout == mini::Layout::Full);
@@ -3354,7 +3357,7 @@ impl eframe::App for App {
         let beside_bar = app_style.sidebar_full_height && look.chrome.player_bar == crate::preset::PlayerBar::Floating && !self.fullscreen && !covered;
         // What of the sidebar is below the Settings sheet's region.
         let mut side_foot = None;
-        if !self.fullscreen && !beside_bar {
+        if !self.fullscreen && !beside_bar && !np_side {
             let pages = theme::set_mode(&ctx, bar_light);
             let floating = look.chrome.player_bar == crate::preset::PlayerBar::Floating;
             let bar_alpha = app_style.bar_alpha.clamp(0.0, 1.0);
@@ -3569,7 +3572,7 @@ impl eframe::App for App {
         if self.np_open {
             self.settings_open = false;
         }
-        let under_bar = if self.fullscreen { 0.0 } else { self.bar_height() };
+        let under_bar = if self.fullscreen || np_side { 0.0 } else { self.bar_height() };
         pages::settings_sheet(self, &ctx, screen.with_max_y(screen.bottom() - under_bar));
         // A click on the sidebar closes it all the way down, beside the bar too.
         if let Some(r) = side_foot.filter(|_| self.settings_open) {

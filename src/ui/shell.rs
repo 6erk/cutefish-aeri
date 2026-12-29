@@ -696,6 +696,10 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     // collapses. Only that: elsewhere, and in a theme's own wide rail, they stay put.
     let shift = (rail_w - item.rail_px.max(60.0)).max(0.0) / 2.0 * t;
     let icon_x = ICON_X + shift;
+    // Room under the round glass window buttons at the top left, over the sidebar.
+    if super::titlebar::sidebar_buttons_left() && !cfg!(target_os = "macos") {
+        ui.add_space(super::titlebar::SIDEBAR_BUTTONS_ROOM);
+    }
 
     // Brand row. Laid out on its own, with only its height taken here: on the rail
     // it's wider than the rail, and would widen every row under it past what's seen, their
@@ -810,8 +814,16 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         }
     };
     nav(ui, icon::HOUSE, crate::tr!("settings-home"), Page::Home, matches!(p, Page::Home | Page::ListenAgain(_)), &mut go_to);
+    let library_row = matches!(&p, Page::Library(tab) if matches!(tab, LibTab::Saved | LibTab::Albums | LibTab::Artists | LibTab::Songs | LibTab::History));
+    if item.library_rows {
+        nav(ui, icon::MUSIC, crate::tr!("nav-songs"), Page::Library(LibTab::Saved), p == Page::Library(LibTab::Saved), &mut go_to);
+        nav(ui, icon::DISC_3, crate::tr!("nav-albums"), Page::Library(LibTab::Albums), p == Page::Library(LibTab::Albums), &mut go_to);
+        nav(ui, icon::USERS, crate::tr!("nav-artists"), Page::Library(LibTab::Artists), p == Page::Library(LibTab::Artists), &mut go_to);
+        nav(ui, icon::HEART, crate::tr!("nav-liked-songs"), Page::Library(LibTab::Songs), p == Page::Library(LibTab::Songs), &mut go_to);
+        nav(ui, icon::HISTORY, crate::tr!("nav-history"), Page::Library(LibTab::History), p == Page::Library(LibTab::History), &mut go_to);
+    }
     nav(ui, icon::COMPASS, crate::tr!("nav-explore"), Page::Explore, matches!(p, Page::Explore | Page::NewReleases | Page::Mood(_)), &mut go_to);
-    nav(ui, icon::LIBRARY, crate::tr!("nav-library"), Page::Library(LibTab::Playlists), matches!(p, Page::Library(_)), &mut go_to);
+    nav(ui, icon::LIBRARY, crate::tr!("nav-library"), Page::Library(LibTab::Playlists), matches!(p, Page::Library(_)) && !(item.library_rows && library_row), &mut go_to);
     let jam_label = match app.jam.member_count() {
         n if app.jam.active() && n > 0 => crate::tr!("jam-listening-count", count = n),
         _ => crate::tr!("nav-listen-together").to_owned(),

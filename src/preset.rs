@@ -1052,6 +1052,9 @@ pub struct NowPlayingStyle {
     pub fullscreen_text_px: Option<[f32; 2]>,
     /// `title_card` in full screen, in place of the usual.
     pub fullscreen_title_card: Option<TitleCard>,
+    /// The progress, transport and volume sit under the song in the cover's column, and
+    /// the player bar steps aside while now playing is up.
+    pub side_controls: bool,
 }
 
 impl NowPlayingStyle {
@@ -1124,7 +1127,7 @@ pub struct TitleCard {
 
 impl Default for NowPlayingStyle {
     fn default() -> Self {
-        Self { title_align: Align::Center, title_px: 24.0, artist_px: 16.0, title_lyric_font: false, show_title: true, info_card: false, info_card_text_only: false, show_video_switch: true, video_radius: None, switch: SwitchLook::default(), title_alpha: 1.0, artist_alpha: 1.0, title_weight: Weight::Bold, artist_weight: Weight::Regular, title_card: None, info_card_look: [0.45, 14.0], panel_frac: None, cover_controls: false, video_lyrics: false, video_max_frac: None, no_lyrics_text: String::new(), no_lyrics: NoLyrics::default(), video_panel_frac: None, video_pill: false, title_max_px: None, title_shadow: None, cover_buttons: [44.0, 0.5, 1.0], fullscreen_cover_buttons: None, fullscreen_panel_frac: None, fullscreen_padding: None, header_autohide: false, cover_play_px: 76.0, cover_play_bare: false, cover_progress: false, fullscreen_progress_px: 0.0, title_edge_fade: 0.0, info_card_top: false, info_card_margin: 0.0, info_card_weights: None, fullscreen_title_weight: None, fullscreen_panel_inset: None, fullscreen_progress_radius: 0.0, cover_play_hover: 1.0, info_card_fullscreen_only: false, fullscreen_show_title: None, fullscreen_text_px: None, fullscreen_title_card: None }
+        Self { title_align: Align::Center, title_px: 24.0, artist_px: 16.0, title_lyric_font: false, show_title: true, info_card: false, info_card_text_only: false, show_video_switch: true, video_radius: None, switch: SwitchLook::default(), title_alpha: 1.0, artist_alpha: 1.0, title_weight: Weight::Bold, artist_weight: Weight::Regular, title_card: None, info_card_look: [0.45, 14.0], panel_frac: None, cover_controls: false, video_lyrics: false, video_max_frac: None, no_lyrics_text: String::new(), no_lyrics: NoLyrics::default(), video_panel_frac: None, video_pill: false, title_max_px: None, title_shadow: None, cover_buttons: [44.0, 0.5, 1.0], fullscreen_cover_buttons: None, fullscreen_panel_frac: None, fullscreen_padding: None, header_autohide: false, cover_play_px: 76.0, cover_play_bare: false, cover_progress: false, fullscreen_progress_px: 0.0, title_edge_fade: 0.0, info_card_top: false, info_card_margin: 0.0, info_card_weights: None, fullscreen_title_weight: None, fullscreen_panel_inset: None, fullscreen_progress_radius: 0.0, cover_play_hover: 1.0, info_card_fullscreen_only: false, fullscreen_show_title: None, fullscreen_text_px: None, fullscreen_title_card: None, side_controls: false }
     }
 }
 
@@ -1179,6 +1182,9 @@ pub enum PlayButton {
 pub struct Chrome {
     pub glass: f32,
     pub radius: f32,
+    /// The window buttons at the top left, over the sidebar, as round glass buttons (as
+    /// Cutefish's own apps draw them), in place of the notch at the top right.
+    pub window_buttons_left: bool,
     pub player_bar: PlayerBar,
     pub bar_height: f32,
     /// A floating bar's corner radius (full pill past half its height).
@@ -1317,6 +1323,7 @@ impl Default for Chrome {
         Self {
             glass: 1.0,
             radius: 18.0,
+            window_buttons_left: false,
             player_bar: PlayerBar::Docked,
             bar_height: 72.0,
             bar_radius: 18.0,
@@ -1703,11 +1710,14 @@ pub struct NavItem {
     pub rail_height: Option<f32>,
     /// A hovered entry's fill grows by this.
     pub hover_zoom: f32,
+    /// The sidebar's own rows for Songs, Albums, Artists, Liked songs and Recently played,
+    /// between Home and Explore.
+    pub library_rows: bool,
 }
 
 impl Default for NavItem {
     fn default() -> Self {
-        Self { radius: None, height: 42.0, hover: 0.05, selected: 0.10, slide: 0.0, rail: false, rail_px: 76.0, rail_labels: false, width: None, press: 0.0, hide_divider: false, scroll_fill: false, side_margin: 0.0, playlists_label: String::new(), playlists_plus: true, cover_tint: None, selected_fill: String::new(), bar_px: 20.0, rail_height: None, hover_zoom: 1.0 }
+        Self { radius: None, height: 42.0, hover: 0.05, selected: 0.10, slide: 0.0, rail: false, rail_px: 76.0, rail_labels: false, width: None, press: 0.0, hide_divider: false, scroll_fill: false, side_margin: 0.0, playlists_label: String::new(), playlists_plus: true, cover_tint: None, selected_fill: String::new(), bar_px: 20.0, rail_height: None, hover_zoom: 1.0, library_rows: false }
     }
 }
 

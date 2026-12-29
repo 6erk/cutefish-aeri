@@ -241,6 +241,9 @@ pub fn buttons_rect(ctx: &egui::Context) -> Option<Rect> {
     if classic(ctx) {
         return classic_rect(ctx);
     }
+    if sidebar_buttons_left() {
+        return None;
+    }
     let t = taken(ctx);
     notch_body(ctx, Side::End, t.end.max(t.last_end), 0.0).map(|b| b.with_min_x(b.left() - NOTCH_FLARE))
 }
@@ -292,8 +295,22 @@ pub fn notch_ui(ui: &mut Ui, side: Side, w: f32) -> Option<Ui> {
 /// Whether the notches are up: the app's own title bar, not classic, not in full screen.
 /// While they are, what goes in them never goes back to its place in the page.
 pub fn notch_shown(ctx: &egui::Context) -> bool {
-    custom() && shown(ctx) && !classic(ctx)
+    custom() && shown(ctx) && !classic(ctx) && !sidebar_buttons_left()
 }
+
+/// Whether the window buttons go at the top left, over the sidebar, as round glass buttons.
+pub fn sidebar_buttons_left() -> bool {
+    crate::preset::active().chrome.window_buttons_left
+}
+
+/// The round window buttons at the top left: their diameter, the gap between them, and
+/// where the first one's corner sits from the window's top left.
+pub const SIDEBAR_BUTTON_D: f32 = 26.0;
+pub const SIDEBAR_BUTTON_GAP: f32 = 6.0;
+pub const SIDEBAR_BUTTON_X: f32 = 22.0;
+pub const SIDEBAR_BUTTON_Y: f32 = 21.0;
+/// The room the sidebar leaves above its first row for them.
+pub const SIDEBAR_BUTTONS_ROOM: f32 = 28.0;
 
 /// The classic window buttons' corner, the title bar's full height.
 fn classic_rect(ctx: &egui::Context) -> Option<Rect> {
@@ -608,6 +625,9 @@ fn window_button_hit(r: Rect, screen: Rect, notch_bottom: f32, close: bool) -> R
 /// The notches, and in the right one minimize, maximize or restore, and close. Last in
 /// the pass, once pages have put what they will in them.
 pub fn window_buttons(ctx: &egui::Context) {
+    if sidebar_buttons_left() {
+        return sidebar_round_buttons(ctx);
+    }
     if classic(ctx) {
         return classic_buttons(ctx);
     }
@@ -644,6 +664,61 @@ pub fn window_buttons(ctx: &egui::Context) {
                 ui.painter().rect_stroke(r, button_radius(), Stroke::new(1.5, theme::text()), egui::StrokeKind::Inside);
             }
             if resp.clicked() || snap.clicked {
+                ctx.send_viewport_cmd(kind.command());
+            }
+        }
+    });
+}
+
+/// The round glass window buttons at the top left, over the sidebar: Close, Minimize,
+/// Maximize or Restore, as Cutefish's own apps draw them.
+fn sidebar_round_buttons(ctx: &egui::Context) {
+    if !custom() || !shown(ctx) {
+        return;
+    }
+    let max = maximized(ctx);
+    let screen = ctx.content_rect();
+    let d = SIDEBAR_BUTTON_D;
+    let x0 = screen.left() + SIDEBAR_BUTTON_X;
+    let top = screen.top() + SIDEBAR_BUTTON_Y;
+    let buttons = [
+        (Kind::Close, crate::tr!("ui-close")),
+        (Kind::Minimize, crate::tr!("window-minimize")),
+        if max { (Kind::Restore, crate::tr!("window-restore")) } else { (Kind::Maximize, crate::tr!("window-maximize")) },
+    ];
+    egui::Area::new(Id::unique("window-buttons")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+        ui.set_clip_rect(screen);
+        for (i, (kind, name)) in buttons.into_iter().enumerate() {
+            let r = Rect::from_min_size(pos2(x0 + i as f32 * (d + SIDEBAR_BUTTON_GAP), top), vec2(d, d));
+            let resp = super::widgets::named(ui.interact(r, Id::unique(("sidebar-window-button", i)), Sense::click()), name)
+                .on_hover_text(name)
+                .on_hover_cursor(CursorIcon::PointingHand);
+            let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+            let down = resp.is_pointer_button_down_on();
+            let p = ui.painter();
+            let fill = if kind == Kind::Close {
+                theme::lerp_color(theme::shade(0.12), Color32::from_rgb(0xe8, 0x11, 0x23), h)
+            } else {
+                theme::lerp_color(theme::shade(0.12), theme::shade(0.22), h)
+            };
+            p.circle_filled(r.center(), d / 2.0, if down { theme::shade(0.26) } else { fill });
+            p.circle_stroke(r.center(), d / 2.0 - 0.5, Stroke::new(1.0, theme::glass(0.10 + 0.08 * h)));
+            let fg = if kind == Kind::Close && h > 0.0 {
+                theme::lerp_color(theme::text_dim(), Color32::WHITE, h)
+            } else {
+                theme::lerp_color(theme::text_dim(), theme::text(), h)
+            };
+            let glyph = d * 0.46;
+            match kind {
+                Kind::Close => super::vector::lucide(ui, "M6 6L18 18M18 6L6 18", r.center(), glyph, fg),
+                Kind::Minimize => super::vector::lucide(ui, "M5 12H19", r.center(), glyph, fg),
+                Kind::Maximize => super::vector::lucide(ui, "M13 6.5H18V11.5M11 17.5H6V12.5", r.center(), glyph, fg),
+                Kind::Restore => super::vector::lucide(ui, "M9 15L4 20M9 15H4M9 15V20M15 9L20 4M15 9H20M15 9V4", r.center(), glyph, fg),
+            }
+            if resp.has_focus() {
+                p.circle_stroke(r.center(), d / 2.0 + 1.0, Stroke::new(1.5, theme::text()));
+            }
+            if resp.clicked() {
                 ctx.send_viewport_cmd(kind.command());
             }
         }

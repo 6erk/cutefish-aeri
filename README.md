@@ -4,7 +4,7 @@
   <p><strong>YouTube Music in a fast, native desktop app.</strong></p>
   <p>Built in Rust with egui and rodio. No Electron, no browser-based player, and around 130 MB of memory while playing.</p>
   <p>Aeri used to be called ytm-rs. This repository, the command and some file names still use that name.</p>
-  <p><strong>Cutefish fork:</strong> this copy comes with the <strong>Cutefish</strong> look as its own theme: charcoal glass pages, a floating tinted sidebar, rounded cards and a pill player bar, in dark and light. It follows the Cutefish desktop's dark and light mode.</p>
+  <p><strong>Cutefish fork:</strong> this copy comes with the <strong>Cutefish</strong> look as its own theme: a clean charcoal (or pale) sidebar with round glass window buttons and Cutefish's own icons, Home, Songs, Albums, Artists, Liked songs and History rows, rounded cards, blue Play pills, a floating pill player bar, and now playing with a Lyrics / Up next pill and the progress, transport and volume under the song. It comes in dark and light and follows the Cutefish desktop's dark and light mode.</p>
 
   <p>
     <a href="https://github.com/grapedjuice/aeri/releases/latest"><img src="https://img.shields.io/github/v/release/grapedjuice/aeri?style=flat-square&color=ff4e45" alt="Latest release"></a>

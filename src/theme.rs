@@ -416,7 +416,7 @@ pub fn panel(a: f32) -> Color32 {
 }
 
 /// A sidebar's fill at `a` opacity: the theme's own sidebar colour when it names one
-/// (Cutefish's mossy dark one, its pale blue-grey light one), else [`panel`].
+/// (Cutefish's charcoal dark one, its pale grey light one), else [`panel`].
 pub fn sidebar_fill(a: f32) -> Color32 {
     let app = &crate::preset::active().app;
     let tint = if light() { crate::preset::colour(&app.sidebar_tint_light) } else { crate::preset::colour(&app.sidebar_tint) };
@@ -2203,11 +2203,11 @@ mod tests {
         let p = crate::preset::find("cutefish").unwrap();
         let dark = crate::preset::colour(&p.app.sidebar_tint).unwrap();
         let pale = crate::preset::colour(&p.app.sidebar_tint_light).unwrap();
-        assert_eq!((dark.r(), dark.g(), dark.b()), (0x3a, 0x3f, 0x2e));
-        assert_eq!((pale.r(), pale.g(), pale.b()), (0xe6, 0xed, 0xf7));
+        assert_eq!((dark.r(), dark.g(), dark.b()), (0x20, 0x22, 0x27));
+        assert_eq!((pale.r(), pale.g(), pale.b()), (0xec, 0xee, 0xf2));
         assert!(crate::preset::AppStyle::default().sidebar_tint.is_empty() && crate::preset::AppStyle::default().sidebar_tint_light.is_empty());
         // At full alpha the tint is the colour itself.
-        assert_eq!(with_alpha(dark, 1.0), Color32::from_rgb(0x3a, 0x3f, 0x2e));
+        assert_eq!(with_alpha(dark, 1.0), Color32::from_rgb(0x20, 0x22, 0x27));
     }
 
     #[test]

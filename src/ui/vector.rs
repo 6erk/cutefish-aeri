@@ -451,6 +451,11 @@ pub fn name_of(glyph: char) -> Option<&'static str> {
         icon::SKIP_FORWARD => "next",
         icon::LIST_MUSIC => "up_next",
         icon::MIC_VOCAL => "lyrics",
+        icon::MUSIC => "songs",
+        icon::USERS => "artists",
+        icon::PLAY => "play",
+        icon::PAUSE => "pause",
+        icon::SEARCH => "search",
         _ => return None,
     })
 }
