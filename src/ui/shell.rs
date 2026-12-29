@@ -693,9 +693,16 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let full_w = ui.available_width() + (sidebar_w(app, ui.ctx()) - rail_w) * t;
     // The icons sit `ICON_X` in, which centres them on the theme's rail; a rail made wider
     // (to clear macOS's window buttons) moves them over by half what it added, as it
-    // collapses. Only that: elsewhere, and in a theme's own wide rail, they stay put.
-    let shift = (rail_w - item.rail_px.max(60.0)).max(0.0) / 2.0 * t;
-    let icon_x = ICON_X + shift;
+    // collapses. On the floating sidebar the outer margins take 10 pt on the left and 4
+    // on the right, so the visible rail is 38 pt narrower than the panel and its centre
+    // sits 7 pt left of `ICON_X`: the column glides onto that centre as it collapses.
+    let floating = matches!(app.look().app.sidebar, crate::preset::SidebarStyle::Floating);
+    let rail_x = if floating {
+        ((rail_w - 38.0) * 0.5).max(8.0)
+    } else {
+        ICON_X + (rail_w - item.rail_px.max(60.0)).max(0.0) * 0.5
+    };
+    let icon_x = ICON_X + (rail_x - ICON_X) * t;
 
     // Brand row. Laid out on its own, with only its height taken here: on the rail
     // it's wider than the rail, and would widen every row under it past what's seen, their
@@ -709,9 +716,13 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         if cfg!(target_os = "macos") {
             ui.add_space(icon_x - 16.0);
         } else {
-            ui.add_space(4.0 + shift);
-            let (r, resp) = ui.allocate_exact_size(vec2(40.0, 32.0), Sense::click());
+            // Centred on the icon column, so on the rail the glass toggle sits in the
+            // middle of the floating panel instead of against its right edge.
+            let top = ui.cursor().min.y;
+            let r = Rect::from_min_size(pos2(ui.cursor().min.x + icon_x - 20.0, top), vec2(40.0, 32.0));
+            let resp = ui.interact(r, ui.scope_id().with("sidebar-toggle"), Sense::click());
             sidebar_button(app, ui, r, resp);
+            ui.advance_cursor_after_rect(r);
             ui.add_space(8.0);
             ui.multiply_opacity(a);
         }
