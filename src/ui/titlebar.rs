@@ -303,14 +303,13 @@ pub fn sidebar_buttons_left() -> bool {
     crate::preset::active().chrome.window_buttons_left
 }
 
-/// The round window buttons at the top left: their diameter, the gap between them, and
-/// where the first one's corner sits from the window's top left.
-pub const SIDEBAR_BUTTON_D: f32 = 26.0;
+/// The Cutefish glass window buttons at the top left: their diameter (22 points), the gap
+/// between them (6 points), and where the first one's corner sits from the window's top
+/// left: on the top bar's row (its middle, 29 points down), clear of the sidebar's edge.
+pub const SIDEBAR_BUTTON_D: f32 = 22.0;
 pub const SIDEBAR_BUTTON_GAP: f32 = 6.0;
 pub const SIDEBAR_BUTTON_X: f32 = 22.0;
-pub const SIDEBAR_BUTTON_Y: f32 = 21.0;
-/// The room the sidebar leaves above its first row for them.
-pub const SIDEBAR_BUTTONS_ROOM: f32 = 28.0;
+pub const SIDEBAR_BUTTON_Y: f32 = 18.0;
 
 /// The classic window buttons' corner, the title bar's full height.
 fn classic_rect(ctx: &egui::Context) -> Option<Rect> {
@@ -415,12 +414,22 @@ pub fn lights_rect(ctx: &egui::Context) -> Option<Rect> {
 }
 
 /// The space to leave at the left of a row along the top: `normal`, or past the traffic
-/// lights when they're over its start.
+/// lights when they're over its start, or past the round glass window buttons when the
+/// row starts beside them (the collapsed rail).
 pub fn left_gap(ctx: &egui::Context, row: Rect, normal: f32) -> f32 {
-    match lights_rect(ctx) {
-        Some(l) if row.left() < l.right() && row.top() < l.bottom() => (l.right() - row.left()).max(normal),
-        _ => normal,
+    if let Some(l) = lights_rect(ctx) {
+        if row.left() < l.right() && row.top() < l.bottom() {
+            return (l.right() - row.left()).max(normal);
+        }
     }
+    if !cfg!(target_os = "macos") && sidebar_buttons_left() && own_row() && shown(ctx) {
+        let right = SIDEBAR_BUTTON_X + 3.0 * SIDEBAR_BUTTON_D + 2.0 * SIDEBAR_BUTTON_GAP;
+        let bottom = SIDEBAR_BUTTON_Y + SIDEBAR_BUTTON_D;
+        if row.left() < right + 10.0 && row.top() < bottom && row.bottom() > SIDEBAR_BUTTON_Y {
+            return (right + 10.0 - row.left()).max(normal);
+        }
+    }
+    normal
 }
 
 #[cfg(target_os = "macos")]
@@ -695,29 +704,16 @@ fn sidebar_round_buttons(ctx: &egui::Context) {
                 .on_hover_cursor(CursorIcon::PointingHand);
             let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
             let down = resp.is_pointer_button_down_on();
-            let p = ui.painter();
-            let fill = if kind == Kind::Close {
-                theme::lerp_color(theme::shade(0.12), Color32::from_rgb(0xe8, 0x11, 0x23), h)
-            } else {
-                theme::lerp_color(theme::shade(0.12), theme::shade(0.22), h)
-            };
-            p.circle_filled(r.center(), d / 2.0, if down { theme::shade(0.26) } else { fill });
-            p.circle_stroke(r.center(), d / 2.0 - 0.5, Stroke::new(1.0, theme::glass(0.10 + 0.08 * h)));
-            let fg = if kind == Kind::Close && h > 0.0 {
-                theme::lerp_color(theme::text_dim(), Color32::WHITE, h)
-            } else {
-                theme::lerp_color(theme::text_dim(), theme::text(), h)
-            };
-            let glyph = d * 0.46;
+            super::cutefish::plate(ui, r, h, down);
+            let fg = super::cutefish::ink(h);
+            let g = 14.0;
             match kind {
-                Kind::Close => super::vector::lucide(ui, "M6 6L18 18M18 6L6 18", r.center(), glyph, fg),
-                Kind::Minimize => super::vector::lucide(ui, "M5 12H19", r.center(), glyph, fg),
-                Kind::Maximize => super::vector::lucide(ui, "M13 6.5H18V11.5M11 17.5H6V12.5", r.center(), glyph, fg),
-                Kind::Restore => super::vector::lucide(ui, "M9 15L4 20M9 15H4M9 15V20M15 9L20 4M15 9H20M15 9V4", r.center(), glyph, fg),
+                Kind::Close => super::vector::cutefish(ui, "cf-close", super::cutefish::CLOSE, g, 1.12, r.center(), g, fg),
+                Kind::Minimize => super::vector::cutefish(ui, "cf-minimize", super::cutefish::MINIMIZE, g, 1.12, r.center(), g, fg),
+                Kind::Maximize => super::vector::cutefish(ui, "cf-maximize", super::cutefish::MAXIMIZE, g, 1.12, r.center(), g, fg),
+                Kind::Restore => super::vector::cutefish(ui, "cf-restore", super::cutefish::RESTORE, g, 1.2, r.center(), g, fg),
             }
-            if resp.has_focus() {
-                p.circle_stroke(r.center(), d / 2.0 + 1.0, Stroke::new(1.5, theme::text()));
-            }
+            super::widgets::focus_ring(ui, &resp, r, d / 2.0);
             if resp.clicked() {
                 ctx.send_viewport_cmd(kind.command());
             }

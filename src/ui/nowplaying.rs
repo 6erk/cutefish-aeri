@@ -453,18 +453,39 @@ fn extras_hovered(pointer: Option<egui::Pos2>, near: Rect, switch_at: Option<Rec
 fn classic_header(app: &mut App, ui: &mut Ui, header: Rect, heard: &crate::model::Track, lyrics_menu: bool, no_lyrics: bool, video_mode: bool, title_badge: bool, switch_at: Option<Rect>) -> Rect {
     // Its own id: the covers and cards drawn before it come and go, which would shift its buttons' ids (and lose focus).
     let mut hui = ui.new_child(egui::UiBuilder::new().scope_id(egui::Id::unique("np-header")).max_rect(header).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    // macOS: past the traffic lights, which stay over now playing. And clear of the round
-    // window buttons at the window's top left.
-    let mut gap = super::titlebar::left_gap(hui.ctx(), hui.max_rect(), 0.0);
-    if super::titlebar::sidebar_buttons_left() {
-        use super::titlebar::{SIDEBAR_BUTTON_D, SIDEBAR_BUTTON_GAP, SIDEBAR_BUTTON_X};
-        let end = hui.ctx().content_rect().left() + SIDEBAR_BUTTON_X + 3.0 * SIDEBAR_BUTTON_D + 2.0 * SIDEBAR_BUTTON_GAP + 10.0;
-        gap = gap.max((end - header.left()).max(0.0));
+    // The close arrow sits beside the round glass window buttons on their own row (the
+    // same middle, the same gap), rather than on the header's line, which sits higher
+    // than the buttons. Elsewhere: past the traffic lights, or clear of the buttons.
+    let round = super::titlebar::sidebar_buttons_left() && super::titlebar::custom() && !cfg!(target_os = "macos");
+    let close_clicked;
+    if round {
+        use super::titlebar::{SIDEBAR_BUTTON_D, SIDEBAR_BUTTON_GAP, SIDEBAR_BUTTON_X, SIDEBAR_BUTTON_Y};
+        let screen = hui.ctx().content_rect();
+        let end = screen.left() + SIDEBAR_BUTTON_X + 3.0 * SIDEBAR_BUTTON_D + 2.0 * SIDEBAR_BUTTON_GAP;
+        let r = Rect::from_center_size(pos2(end + 10.0 + 18.0, screen.top() + SIDEBAR_BUTTON_Y + SIDEBAR_BUTTON_D * 0.5), Vec2::splat(36.0));
+        let resp = super::widgets::named(hui.interact(r, egui::Id::unique("np-close"), Sense::click()), crate::tr!("ui-close-now-playing"))
+            .on_hover_text(crate::tr!("ui-close-now-playing"))
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let h = theme::anim_bool(hui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+        if h > 0.0 {
+            hui.painter().circle_filled(r.center(), 18.0, theme::glass(0.10 * h));
+        }
+        super::widgets::focus_ring(&hui, &resp, r, 18.0);
+        super::widgets::icon_at(&hui, r.center(), icon::CHEVRON_DOWN, 22.0, theme::lerp_color(theme::text_dim(), theme::text(), h));
+        close_clicked = resp.clicked();
+    } else {
+        let mut gap = super::titlebar::left_gap(hui.ctx(), hui.max_rect(), 0.0);
+        if super::titlebar::sidebar_buttons_left() {
+            use super::titlebar::{SIDEBAR_BUTTON_D, SIDEBAR_BUTTON_GAP, SIDEBAR_BUTTON_X};
+            let end = hui.ctx().content_rect().left() + SIDEBAR_BUTTON_X + 3.0 * SIDEBAR_BUTTON_D + 2.0 * SIDEBAR_BUTTON_GAP + 10.0;
+            gap = gap.max((end - header.left()).max(0.0));
+        }
+        if gap > 0.0 {
+            hui.add_space(gap);
+        }
+        close_clicked = icon_button(&mut hui, icon::CHEVRON_DOWN, 22.0, crate::tr!("ui-close-now-playing"), false).clicked();
     }
-    if gap > 0.0 {
-        hui.add_space(gap);
-    }
-    if icon_button(&mut hui, icon::CHEVRON_DOWN, 22.0, crate::tr!("ui-close-now-playing"), false).clicked() {
+    if close_clicked {
         app.np_open = false;
         if app.fullscreen {
             app.set_fullscreen(ui.ctx(), false);

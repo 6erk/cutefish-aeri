@@ -14,6 +14,7 @@ mod collections;
 mod colorpick;
 mod comments;
 mod cover_fade;
+mod cutefish;
 mod related;
 mod suggested;
 mod theme_store;
@@ -1638,6 +1639,14 @@ impl App {
         let hotkeys = hotkeys::State::new(backend.data_dir());
         let recap = recap::Recap::new(backend.data_dir());
         let (pinned_a, pinned_b) = distinct_pins(pinned(get("pinned_a"), get("pinned_a_name")), pinned(get("pinned_b"), get("pinned_b_name")));
+        let theme_id = cutefish_moved.unwrap_or_else(|| saved_theme(std::env::var("YTM_THEME").ok(), &get));
+        // The Cutefish look centres the search bar. A profile that has the Cutefish theme
+        // from before that takes the centred bar once; a later choice of its own stays.
+        let centered_default = theme_id == "cutefish";
+        let centered_once = centered_default && !backend.data_dir().join("cutefish-search").exists();
+        if centered_once {
+            let _ = std::fs::write(backend.data_dir().join("cutefish-search"), "1");
+        }
         let mut app = Self {
             song_sound: song_sound::SongSound::load(backend.data_dir(), get("podcast_speed").and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(1.0).clamp(crate::audio::tempo::MIN_SPEED, crate::audio::tempo::MAX_SPEED)),
             backend,
@@ -1951,7 +1960,7 @@ impl App {
             accent_from: theme::RED,
             art_blend: 1.0,
             // Dev hook: YTM_THEME=<preset id> tries a theme without saving it.
-            theme_id: cutefish_moved.unwrap_or_else(|| saved_theme(std::env::var("YTM_THEME").ok(), &get)),
+            theme_id,
             chrome_applied: None,
             // Dev hook: YTM_APPEARANCE=light|dark|system tries a mode without saving it.
             appearance: theme::Appearance::from_key(&dev_var("YTM_APPEARANCE").map(str::to_owned).or_else(|| get("appearance")).unwrap_or_default()),
@@ -1980,7 +1989,7 @@ impl App {
             seek_knob_always: get("seek_knob_always").is_some_and(|v| v == "1"),
             waveform_seek_bar: get("waveform_seek_bar").is_some_and(|v| v == "1"),
             quality_badge: get("quality_badge").is_some_and(|v| v == "1"),
-            centered_search_bar: get("centered_search_bar").is_some_and(|v| v == "1"),
+            centered_search_bar: get("centered_search_bar").map_or(centered_default, |v| v == "1" || centered_once),
             artist_column: artist_column(get("artist_column").as_deref()),
             playlist_track_numbers: get("playlist_track_numbers").is_some_and(|v| v == "1"),
             hide_covers: get("hide_covers").is_some_and(|v| v == "1"),
@@ -2286,6 +2295,16 @@ impl App {
         self.forward.clear();
         self.reload_listen_again();
         self.page_loaded();
+    }
+
+    /// Whether Back has somewhere to go, or a sheet or full screen to leave.
+    fn can_nav_back(&self) -> bool {
+        self.fullscreen || self.np_open || self.settings_open || self.search_all_shown().is_some() || !self.back.is_empty()
+    }
+
+    /// Whether Forward has a page to go to.
+    fn can_nav_forward(&self) -> bool {
+        !self.forward.is_empty()
     }
 
     /// In full screen, back leaves it, as Esc does.
@@ -3416,6 +3435,10 @@ impl eframe::App for App {
             let below = if cfg!(target_os = "macos") { titlebar::HEIGHT as i8 } else { 0 };
             let side_margin = egui::Margin { left: 14, right: 14, top: titlebar::top_margin(16, 32.0) + below, bottom: 16 };
             let border = egui::Stroke::new(if app_style.sidebar_border > 0.0 { 1.0 } else { 0.0 }, theme::glass(app_style.sidebar_border));
+            // With the Cutefish glass window buttons at the top left, the sidebar starts
+            // below them (its top margin is shortened): a shorter inner top and a panel
+            // moved down, so the buttons sit on the window behind it, not over its first row.
+            let rounds = titlebar::sidebar_buttons_left() && !cfg!(target_os = "macos");
             let side_frame = match app_style.sidebar {
                 SidebarStyle::Glass => egui::Frame::new().fill(theme::sidebar_fill(side_alpha)).inner_margin(side_margin),
                 SidebarStyle::Transparent => egui::Frame::new().inner_margin(side_margin),
@@ -3424,8 +3447,8 @@ impl eframe::App for App {
                     .fill(theme::sidebar_fill(side_alpha.max(0.3)))
                     .stroke(egui::Stroke::new(1.0, theme::glass_panel(0.08)))
                     .corner_radius(egui::CornerRadius::same(theme::panel_radius().max(12)))
-                    .outer_margin(egui::Margin { left: 10, right: 4, top: 10 + below, bottom: 10 })
-                    .inner_margin(egui::Margin::symmetric(12, 14)),
+                    .outer_margin(egui::Margin { left: 10, right: 4, top: if rounds { 46 } else { 10 } + below, bottom: 10 })
+                    .inner_margin(egui::Margin { left: 12, right: 12, top: if rounds { 8 } else { 14 }, bottom: 14 }),
             };
             // As wide as it's drawn: the rail's width once collapsed.
             let full_side = shell::sidebar_w(self, &ctx);
