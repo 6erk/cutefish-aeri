@@ -415,6 +415,17 @@ pub fn panel(a: f32) -> Color32 {
     if light() { Color32::from_white_alpha((a.clamp(0.0, 1.0) * 255.0) as u8) } else { shade(a) }
 }
 
+/// A sidebar's fill at `a` opacity: the theme's own sidebar colour when it names one
+/// (Cutefish's mossy dark one, its pale blue-grey light one), else [`panel`].
+pub fn sidebar_fill(a: f32) -> Color32 {
+    let app = &crate::preset::active().app;
+    let tint = if light() { crate::preset::colour(&app.sidebar_tint_light) } else { crate::preset::colour(&app.sidebar_tint) };
+    match tint {
+        Some(c) => with_alpha(c, a.clamp(0.0, 1.0)),
+        None => panel(a),
+    }
+}
+
 /// The active theme's secondary text colour, set with its chrome (read very often).
 static DIM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::from_le_bytes(TEXT_DIM.to_array()));
 
@@ -522,19 +533,70 @@ const SETTINGS: &str = "org.freedesktop.portal.Settings";
 #[cfg(target_os = "linux")]
 const APPEARANCE: (&str, &str) = ("org.freedesktop.appearance", "color-scheme");
 
+/// Whether this is a Cutefish session (Cuterfish): its portal answers `prefer-dark` in
+/// dark mode and `default` in light mode, where other desktops mean "no preference" by
+/// `default`.
+#[cfg(target_os = "linux")]
+fn desktop_is_cutefish() -> bool {
+    ["XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION"].iter().any(|k| {
+        std::env::var(k).is_ok_and(|d| d.split([':', ';']).any(|d| d.trim().eq_ignore_ascii_case("cutefish")))
+    })
+}
+
+/// Cutefish's own dark mode switch: `~/.config/cutefish/services.conf`, `[Appearance]`
+/// `DarkMode=true|false`. `None` when there is no such file or key (every desktop else).
+#[cfg(target_os = "linux")]
+fn cutefish_dark_mode() -> Option<bool> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
+    parse_cutefish_dark(&std::fs::read_to_string(base.join("cutefish").join("services.conf")).ok()?)
+}
+
+/// `[Appearance]` `DarkMode=` in Cutefish's `services.conf`; a key under another group or
+/// a value that isn't true or false is no answer.
+#[cfg(target_os = "linux")]
+fn parse_cutefish_dark(text: &str) -> Option<bool> {
+    let mut appearance = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            appearance = line[1..line.len() - 1].trim().eq_ignore_ascii_case("Appearance");
+        } else if appearance && let Some((key, value)) = line.split_once('=') {
+            if key.trim().eq_ignore_ascii_case("DarkMode") {
+                return match value.trim().to_ascii_lowercase().as_str() {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => None,
+                };
+            }
+        }
+    }
+    None
+}
+
 /// Follow the desktop's light or dark style, from the settings portal's `color-scheme`
-/// (GNOME, KDE and others): the window can't tell on Wayland. A thread of its own hears
-/// each change the moment the desktop makes it and `wake`s the UI to draw it (an idle
-/// window draws nothing otherwise). Waits a moment for the first answer, so the first
-/// frame already has the desktop's style.
+/// (GNOME, KDE, Cutefish and others): the window can't tell on Wayland. A thread of its
+/// own hears each change the moment the desktop makes it and `wake`s the UI to draw it (an
+/// idle window draws nothing otherwise). Waits a moment for the first answer, so the first
+/// frame already has the desktop's style. Where the portal has no answer, Cutefish's own
+/// switch in `services.conf` is followed.
 #[cfg(target_os = "linux")]
 pub fn follow_system_scheme(wake: impl Fn() + Copy + Send + 'static) {
     use dbus::arg::{RefArg, Variant};
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
     let gnome = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|d| d.eq_ignore_ascii_case("GNOME")));
+    let cutefish = desktop_is_cutefish();
     let set = move |v: Option<u64>| {
-        let s = scheme(v, gnome);
+        let mut s = scheme(v, gnome || cutefish);
+        if s == 0 {
+            // No portal or no preference from it: Cutefish's own switch, where there is one.
+            if let Some(dark) = cutefish_dark_mode() {
+                s = if dark { 1 } else { 2 };
+            }
+        }
         if SCHEME.swap(s, Ordering::Relaxed) != s {
             wake();
         }
@@ -556,13 +618,11 @@ pub fn follow_system_scheme(wake: impl Fn() + Copy + Send + 'static) {
         let first = portal_color_scheme(&portal);
         set(first);
         let _ = asked.send(());
-        // No portal, or one without the setting: nothing more to learn from it.
-        if first.is_none() {
-            return;
-        }
         // Asked again now and then too: a portal that restarts doesn't tell what changed
-        // while it was gone. Every couple of seconds if it can't be listened to.
-        let every = Duration::from_secs(if heard { 30 } else { 2 });
+        // while it was gone. Every couple of seconds if it can't be listened to, or if it
+        // has no answer at all (a portal without the setting; Cutefish's own file is read
+        // then, and followed as it changes).
+        let every = Duration::from_secs(if heard && first.is_some() { 30 } else { 2 });
         let mut read = Instant::now();
         loop {
             match every.checked_sub(read.elapsed()) {
@@ -572,8 +632,11 @@ pub fn follow_system_scheme(wake: impl Fn() + Copy + Send + 'static) {
                     }
                 }
                 None => {
-                    if let Some(v) = portal_color_scheme(&portal) {
-                        set(Some(v));
+                    match portal_color_scheme(&portal) {
+                        Some(v) => set(Some(v)),
+                        None if cutefish => set(None),
+                        // A portal that had an answer and now has none: keep what it said.
+                        None => {}
                     }
                     read = Instant::now();
                 }
@@ -585,14 +648,14 @@ pub fn follow_system_scheme(wake: impl Fn() + Copy + Send + 'static) {
     }
 }
 
-/// `SCHEME` for the portal's `color-scheme`: 0 no preference, 1 dark, 2 light. GNOME's
-/// light style is its "default", which elsewhere means no preference.
+/// `SCHEME` for the portal's `color-scheme`: 0 no preference, 1 dark, 2 light. GNOME's and
+/// Cutefish's light style is their "default", which elsewhere means no preference.
 #[cfg(target_os = "linux")]
-fn scheme(color_scheme: Option<u64>, gnome: bool) -> u8 {
+fn scheme(color_scheme: Option<u64>, light_default: bool) -> u8 {
     match color_scheme {
         Some(1) => 1,
         Some(2) => 2,
-        Some(0) if gnome => 2,
+        Some(0) if light_default => 2,
         _ => 0,
     }
 }
@@ -2112,12 +2175,39 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn gnomes_default_style_is_light_and_no_preference_elsewhere() {
+    fn gnomes_and_cutefishs_default_style_is_light_and_no_preference_elsewhere() {
         assert_eq!(scheme(Some(1), true), 1);
         assert_eq!(scheme(Some(2), false), 2);
         assert_eq!(scheme(Some(0), true), 2);
         assert_eq!(scheme(Some(0), false), 0);
         assert_eq!(scheme(None, true), 0);
+        // Cutefish: `prefer-dark` is dark, `default` is light.
+        assert_eq!((scheme(Some(1), true), scheme(Some(0), true)), (1, 2));
+    }
+
+    /// Cutefish's own dark mode switch, read from its `services.conf`.
+    #[test]
+    fn cutefishs_dark_mode_is_read_from_its_services_conf() {
+        let conf = "[Appearance]\nDarkMode=false\nCursorSize=32\n\n[Battery]\nDarkMode=true\n";
+        assert_eq!(parse_cutefish_dark(conf), Some(false));
+        assert_eq!(parse_cutefish_dark("[Appearance]\nDarkMode=true\n"), Some(true));
+        assert_eq!(parse_cutefish_dark("[Battery]\nDarkMode=true\n"), None);
+        assert_eq!(parse_cutefish_dark("[Appearance]\nDarkMode=maybe\n"), None);
+        assert_eq!(parse_cutefish_dark(""), None);
+    }
+
+    /// The Cutefish preset names a sidebar colour for each mode; the other built-ins,
+    /// and the defaults, name none (they take the plain panel fill).
+    #[test]
+    fn cutefish_names_its_sidebar_colours_and_others_do_not() {
+        let p = crate::preset::find("cutefish").unwrap();
+        let dark = crate::preset::colour(&p.app.sidebar_tint).unwrap();
+        let pale = crate::preset::colour(&p.app.sidebar_tint_light).unwrap();
+        assert_eq!((dark.r(), dark.g(), dark.b()), (0x3a, 0x3f, 0x2e));
+        assert_eq!((pale.r(), pale.g(), pale.b()), (0xe6, 0xed, 0xf7));
+        assert!(crate::preset::AppStyle::default().sidebar_tint.is_empty() && crate::preset::AppStyle::default().sidebar_tint_light.is_empty());
+        // At full alpha the tint is the colour itself.
+        assert_eq!(with_alpha(dark, 1.0), Color32::from_rgb(0x3a, 0x3f, 0x2e));
     }
 
     #[test]

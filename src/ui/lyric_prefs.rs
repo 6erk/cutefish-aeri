@@ -452,9 +452,9 @@ mod tests {
         for none in ["", "../x"] {
             assert!(Prefs::load(&|k| (k == "lyric_look").then(|| none.to_owned())).look.is_none());
         }
-        // The app's own theme, picked before the app was renamed.
+        // The app's own theme, picked before the app was renamed: it is the Cutefish look now.
         let p = Prefs::load(&|k| (k == "lyric_look").then(|| "ytm-rs".to_owned()));
-        assert_eq!(p.look.as_deref(), Some("aeri"));
+        assert_eq!(p.look.as_deref(), Some("cutefish"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

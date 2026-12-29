@@ -13,7 +13,7 @@ use egui::Color32;
 use serde::Deserialize;
 
 /// Id of the app's own look, used when a saved theme no longer exists.
-pub const DEFAULT_ID: &str = "aeri";
+pub const DEFAULT_ID: &str = "cutefish";
 /// The id it had before the app was renamed: still in saved settings, files and links.
 const OLD_DEFAULT_ID: &str = "ytm-rs";
 
@@ -1458,6 +1458,11 @@ pub struct AppStyle {
     pub sidebar_border: f32,
     /// Down to the window's bottom edge, beside a floating bar instead of above it.
     pub sidebar_full_height: bool,
+    /// The sidebar's own colour, in place of the page darkened (or lightened) by
+    /// `sidebar_alpha`, in dark mode; empty keeps the usual.
+    pub sidebar_tint: String,
+    /// The same in light mode.
+    pub sidebar_tint_light: String,
     pub bar_alpha: f32,
     pub bar_border: bool,
     pub nav: NavStyle,
@@ -1978,6 +1983,8 @@ impl Default for AppStyle {
             sidebar_alpha: 0.28,
             sidebar_border: 0.0,
             sidebar_full_height: false,
+            sidebar_tint: String::new(),
+            sidebar_tint_light: String::new(),
             bar_alpha: 1.0,
             bar_border: false,
             nav: NavStyle::Pill,
@@ -2555,7 +2562,7 @@ mod tests {
         assert_eq!(all().len(), FILES.len());
         assert_eq!(get("nope").id, DEFAULT_ID);
         assert_eq!(all()[0].id, DEFAULT_ID);
-        assert_eq!(all()[1].id, "classic");
+        assert_eq!((all()[1].id.as_str(), all()[2].id.as_str()), ("aeri", "classic"));
     }
 
     /// The playlists' heading has its + unless a theme turns it off.
@@ -2567,6 +2574,19 @@ mod tests {
         assert!(set(r#"{"playlists_plus": true}"#));
         assert!(!set(r#"{"playlists_plus": false}"#));
         assert!(all().iter().all(|p| p.app.nav_item.playlists_plus), "a built-in theme hides the +");
+    }
+
+    /// A theme's sidebar colour is a colour or nothing: a bad one falls back to the usual.
+    #[test]
+    fn a_sidebar_tint_is_a_colour_or_left_out() {
+        let tint = |json: &str| serde_json::from_str::<AppStyle>(json).unwrap().sidebar_tint;
+        assert!(tint("{}").is_empty());
+        assert_eq!(colour(&tint(r##"{"sidebar_tint": "#3a3f2e"}"##)), Some(Color32::from_rgb(0x3a, 0x3f, 0x2e)));
+        assert_eq!(colour(&tint(r#"{"sidebar_tint": "olive"}"#)), None);
+        // The Cutefish theme wears one, in both modes; the other built-ins don't.
+        let cutefish = get("cutefish");
+        assert!(colour(&cutefish.app.sidebar_tint).is_some() && colour(&cutefish.app.sidebar_tint_light).is_some());
+        assert!(all().iter().filter(|p| p.id != "cutefish").all(|p| p.app.sidebar_tint.is_empty() && p.app.sidebar_tint_light.is_empty()));
     }
 
     /// The sidebar ends above a floating bar unless a theme says otherwise, and the bar then
@@ -2588,17 +2608,17 @@ mod tests {
         assert!(all().iter().all(|p| !p.app.sidebar_full_height && p.chrome.bar_align == BarAlign::Window), "a built-in theme changed");
     }
 
-    /// Only the app's own two come with it. The ones that did are for anyone to install, by
-    /// the ids they had.
+    /// Only the app's own three come with it: Cutefish (the default), Aeri and Classic. The
+    /// ones that did are for anyone to install, by the ids they had.
     #[test]
-    fn the_app_comes_with_two_themes() {
+    fn the_app_comes_with_three_themes() {
         let ids: Vec<&str> = all().iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["aeri", "classic"]);
+        assert_eq!(ids, ["cutefish", "aeri", "classic"]);
         assert_eq!(RETIRED.len(), 28);
         for id in RETIRED {
             assert!(valid_id(id) && !is_builtin(id) && is_retired(id), "{id}");
         }
-        assert!(["aeri", "classic", "ytm-rs", "midnight-drive", ""].iter().all(|id| !is_retired(id)));
+        assert!(["cutefish", "aeri", "classic", "ytm-rs", "midnight-drive", ""].iter().all(|id| !is_retired(id)));
     }
 
     /// The pill's lyrics are read from their file, and are no theme's.
@@ -2750,13 +2770,13 @@ mod tests {
         assert!(get("classic").name != "Mine" && !is_installed("classic"));
     }
 
-    /// The app's own theme goes by the id it had before the app was renamed too, and no theme
-    /// from a file takes that id.
+    /// The app's own theme goes by the name it had before the app was renamed, and no theme
+    /// from a file takes that id: it is the Cutefish look now, and Aeri is a theme of its own.
     #[test]
     fn the_apps_own_theme_answers_to_its_old_id() {
         let dir = theme_dir("old-id");
-        assert_eq!((DEFAULT_ID, current_id("ytm-rs"), current_id("aeri"), current_id("classic")), ("aeri", "aeri", "aeri", "classic"));
-        assert!(std::ptr::eq(get("ytm-rs"), &all()[0]) && get("ytm-rs").name == "Aeri");
+        assert_eq!((DEFAULT_ID, current_id("ytm-rs"), current_id("aeri"), current_id("classic")), ("cutefish", "cutefish", "aeri", "classic"));
+        assert!(std::ptr::eq(get("ytm-rs"), &all()[0]) && get("ytm-rs").name == "Cutefish");
         assert!(is_builtin("ytm-rs") && all().iter().all(|p| p.id != "ytm-rs"));
         assert_eq!(install(&dir, &theme_json("ytm-rs", "Mine")).err(), Some(InstallError::BuiltIn));
         assert!(!dir.exists() && !remove(&dir, "ytm-rs"));
@@ -2764,7 +2784,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("ytm-rs.json"), theme_json("ytm-rs", "Mine")).unwrap();
         load_installed(&dir);
-        assert!(!is_installed("ytm-rs") && get("ytm-rs").name == "Aeri");
+        assert!(!is_installed("ytm-rs") && get("ytm-rs").name == "Cutefish");
         // One that only says it's from the app, by its old name, is like any other.
         let mut v: serde_json::Value = serde_json::from_str(&theme_json("test-old-source", "Theirs")).unwrap();
         (v["source"], v["creators"]) = ("ytm-rs".into(), serde_json::json!(["ytm-rs"]));

@@ -1545,6 +1545,17 @@ impl App {
         language: Option<String>,
     ) -> Self {
         let get = |k: &str| storage.and_then(|s| s.get_string(k));
+        // The Cutefish fork's first run: a profile that never left the app's old own theme
+        // moves to the Cutefish theme once. A marker in the data folder remembers that it
+        // happened, so a theme picked after it (Aeri, Classic, an installed one) stays.
+        // Dev hook: YTM_THEME skips this and writes nothing.
+        let cutefish_first_run = !backend.data_dir().join("cutefish-look").exists() && std::env::var_os("YTM_THEME").is_none();
+        let cutefish_moved = if cutefish_first_run {
+            let _ = std::fs::write(backend.data_dir().join("cutefish-look"), "1");
+            saved_theme(None, &get).eq("aeri").then(|| crate::preset::DEFAULT_ID.to_owned())
+        } else {
+            None
+        };
         // Dev hook: YTM_FONT=<font name> tries a font without saving it.
         theme::set_font_choice(&dev_var("YTM_FONT").map(str::to_owned).or_else(|| get("font")).unwrap_or_default());
         theme::set_lyric_font_choice(&get("lyric_font").unwrap_or_default());
@@ -1940,7 +1951,7 @@ impl App {
             accent_from: theme::RED,
             art_blend: 1.0,
             // Dev hook: YTM_THEME=<preset id> tries a theme without saving it.
-            theme_id: saved_theme(std::env::var("YTM_THEME").ok(), &get),
+            theme_id: cutefish_moved.unwrap_or_else(|| saved_theme(std::env::var("YTM_THEME").ok(), &get)),
             chrome_applied: None,
             // Dev hook: YTM_APPEARANCE=light|dark|system tries a mode without saving it.
             appearance: theme::Appearance::from_key(&dev_var("YTM_APPEARANCE").map(str::to_owned).or_else(|| get("appearance")).unwrap_or_default()),
@@ -3403,11 +3414,11 @@ impl eframe::App for App {
             let side_margin = egui::Margin { left: 14, right: 14, top: titlebar::top_margin(16, 32.0) + below, bottom: 16 };
             let border = egui::Stroke::new(if app_style.sidebar_border > 0.0 { 1.0 } else { 0.0 }, theme::glass(app_style.sidebar_border));
             let side_frame = match app_style.sidebar {
-                SidebarStyle::Glass => egui::Frame::new().fill(theme::panel(side_alpha)).inner_margin(side_margin),
+                SidebarStyle::Glass => egui::Frame::new().fill(theme::sidebar_fill(side_alpha)).inner_margin(side_margin),
                 SidebarStyle::Transparent => egui::Frame::new().inner_margin(side_margin),
                 SidebarStyle::Solid => egui::Frame::new().fill(look.solid()).stroke(border).inner_margin(side_margin),
                 SidebarStyle::Floating => egui::Frame::new()
-                    .fill(theme::panel(side_alpha.max(0.3)))
+                    .fill(theme::sidebar_fill(side_alpha.max(0.3)))
                     .stroke(egui::Stroke::new(1.0, theme::glass_panel(0.08)))
                     .corner_radius(egui::CornerRadius::same(theme::panel_radius().max(12)))
                     .outer_margin(egui::Margin { left: 10, right: 4, top: 10 + below, bottom: 10 })
@@ -4557,10 +4568,11 @@ mod time_tests {
     #[test]
     fn the_saved_theme_goes_by_the_id_it_has_now() {
         let saved = |theme: &'static str| move |k: &str| (k == "theme").then(|| theme.to_owned());
-        assert_eq!(saved_theme(None, &|_| None), "aeri");
-        assert_eq!(saved_theme(None, &saved("ytm-rs")), "aeri");
+        assert_eq!(saved_theme(None, &|_| None), "cutefish");
+        assert_eq!(saved_theme(None, &saved("ytm-rs")), "cutefish");
         assert_eq!(saved_theme(None, &saved("lucid")), "lucid");
-        assert_eq!(saved_theme(Some("ytm-rs".into()), &saved("lucid")), "aeri");
+        assert_eq!(saved_theme(Some("ytm-rs".into()), &saved("lucid")), "cutefish");
+        assert_eq!(saved_theme(None, &saved("aeri")), "aeri");
         assert_eq!(saved_theme(None, &|k| (k == "default_theme").then(|| "1".to_owned())), "classic");
     }
 
@@ -4569,7 +4581,7 @@ mod time_tests {
         // Drawn as the app's own till it's back, without that being what's saved next.
         let id = saved_theme(None, &|k| (k == "theme").then(|| "lucid".to_owned()));
         assert!(crate::preset::is_retired(&id) && crate::preset::find(&id).is_none());
-        assert_eq!((crate::preset::get(&id).id.as_str(), id.as_str()), ("aeri", "lucid"));
+        assert_eq!((crate::preset::get(&id).id.as_str(), id.as_str()), ("cutefish", "lucid"));
     }
 
     #[test]

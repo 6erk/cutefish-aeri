@@ -300,7 +300,7 @@ mod tests {
             let text = serde_json::json!({ "app": app, "version": 1, "settings": { "theme": "ytm-rs" } }).to_string();
             let settings = parse(&text).unwrap();
             // The theme by its old id is the app's own, once the app starts again with it.
-            assert_eq!(super::super::saved_theme(None, &|k| settings.get(k).cloned()), "aeri", "{app}");
+            assert_eq!(super::super::saved_theme(None, &|k| settings.get(k).cloned()), "cutefish", "{app}");
         }
         // Written so that older versions take it too.
         assert!(export(|k| (k == "theme").then(|| "aeri".to_owned())).contains(r#""app": "ytm-rs settings""#));

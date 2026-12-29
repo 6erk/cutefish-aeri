@@ -7178,6 +7178,7 @@ fn theme_card(ui: &mut Ui, p: &crate::preset::Preset, w: f32, selected: bool, ac
 /// A built-in theme's picture: the player with it on, the same song and line in each.
 fn built_in_picture(id: &str) -> Option<egui::ImageSource<'static>> {
     match id {
+        "cutefish" => Some(("bytes://theme/cutefish.webp", include_bytes!("../../assets/themes/previews/cutefish.webp")).into()),
         "aeri" => Some(("bytes://theme/aeri.webp", include_bytes!("../../assets/themes/previews/aeri.webp")).into()),
         "classic" => Some(("bytes://theme/classic.webp", include_bytes!("../../assets/themes/previews/classic.webp")).into()),
         _ => None,
