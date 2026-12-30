@@ -690,7 +690,9 @@ fn logo_name(ui: &mut Ui, logo: &crate::preset::TopBarLook, accent: Color32) -> 
 /// One layout for both states, so collapsing animates: the panel narrows while icons
 /// and covers keep their column (24 pt from the left) and the labels fade and clip.
 pub fn sidebar(app: &mut App, ui: &mut Ui) {
-    const ICON_X: f32 = 24.0;
+    // 22 in: 6 card inset + 6 row inset + 10 to the glyph, as Calendar's list rows,
+    // and the exact middle of the 44-point rail content when the sidebar is collapsed.
+    const ICON_X: f32 = 22.0;
     let t = sidebar_collapse(app, ui.ctx());
     let collapsed = is_rail(app);
     let rail_w = rail_w(app);
@@ -773,10 +775,23 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let p = app.page.clone();
     let logged_in = app.logged_in;
     let settings_open = app.settings_open;
+    // Calendar's sidebar is content on the window's own colour, never a tinted strip:
+    // the navigation rows sit in an inset rounded card (painted early, behind them) and
+    // Settings in a card of its own at the foot, like Calendar's list cards.
+    let rows_card = ui.painter().add(egui::Shape::Noop);
+    let settings_card = ui.painter().add(egui::Shape::Noop);
+    let first_row: std::cell::Cell<Option<Rect>> = std::cell::Cell::new(None);
+    let last_row: std::cell::Cell<Option<Rect>> = std::cell::Cell::new(None);
+    let card_fill = theme::with_alpha(theme::sidebar_fill(1.0), 0.96 * a);
+    let card_radius = theme::corner(12.0);
     let nav = |ui: &mut Ui, glyph: char, label: &str, page: Page, selected: bool, go_to: &mut Option<Page>| {
         // Settings open over the page, the page's row isn't the one you're on.
         let selected = selected && (page == Page::Settings || !settings_open);
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), nav_h), Sense::click());
+        if first_row.get().is_none() {
+            first_row.set(Some(rect));
+        }
+        last_row.set(Some(rect));
         let mut resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
         // A label too long for a narrowed sidebar ends in "…", in full on hover while it's
         // open all the way.
@@ -851,6 +866,10 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     };
     nav(ui, icon::USERS, &jam_label, Page::Jam, p == Page::Jam, &mut go_to);
     nav(ui, icon::CHART, crate::tr!("nav-recap"), Page::Recap, p == Page::Recap, &mut go_to);
+    if let (Some(first), Some(last)) = (first_row.get(), last_row.get()) {
+        let card = Rect::from_min_max(pos2(first.left(), first.top() - 6.0), pos2(first.right(), last.bottom() + 6.0));
+        ui.painter().set(rows_card, egui::Shape::rect_filled(card, card_radius, card_fill));
+    }
 
     let transferring = super::transfer::sidebar_visible(app, ui.input(|i| i.time));
     // A downloaded update (Restart), or for a packaged copy a new one that's out (its notes).
@@ -1087,6 +1106,10 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let mut restart = false;
     ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
         nav(ui, icon::SETTINGS, crate::tr!("settings-title"), Page::Settings, app.settings_open, &mut go_to);
+        if let Some(rect) = last_row.get() {
+            let card = Rect::from_min_max(pos2(rect.left(), rect.top() - 6.0), pos2(rect.right(), rect.bottom() + 6.0));
+            ui.painter().set(settings_card, egui::Shape::rect_filled(card, card_radius, card_fill));
+        }
         if transferring {
             super::transfer::sidebar_card(app, ui, collapsed, a, icon_x);
         }
@@ -1431,10 +1454,10 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         let reserve = (if in_notch { 0.0 } else { 50.0 }) + super::titlebar::right_gap(ui.ctx(), ui.max_rect(), 20.0) + RELOAD_W;
         let narrowest = if super::titlebar::custom() { 120.0 } else { 240.0 };
         let sl = &app.look().app.search_look;
-        // Centred on the window itself, not on the page column beside the sidebar; a
+        // Centred over the page column right of the sidebar, as the page's own content
+        // is; centred on the whole window it sat off-centre beside the sidebar. A
         // capsule theme centres within its capsule.
-        let screen = ui.ctx().content_rect();
-        let row = if tb.capsule_px.is_none() { screen.x_range() } else { ui.max_rect().x_range() };
+        let row = ui.max_rect().x_range();
         let (lead, width) = search_box_layout(
             row,
             ui.cursor().left(),

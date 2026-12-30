@@ -4,7 +4,7 @@
   "creators": [
     "6erk"
   ],
-  "blurb": "Cutefish apps: a clean charcoal (or pale) sidebar with round glass window buttons and Cutefish icons, rounded covers, a Play pill in the desktop accent and a floating pill player bar, in dark and light.",
+  "blurb": "Cutefish apps: round glass window buttons, a window-coloured sidebar with inset rounded cards and Cutefish icons, rounded covers, a Play pill in the desktop accent and a floating pill player bar, in dark and light.",
   "source": "Cuterfish",
   "accent": "system",
   "background": {
@@ -97,11 +97,11 @@
   "app": {
     "font": "inter",
     "page_bg": "solid",
-    "sidebar": "floating",
-    "sidebar_alpha": 0.96,
+    "sidebar": "transparent",
+    "sidebar_alpha": 0.0,
     "sidebar_tint": "#202227",
     "sidebar_tint_light": "#eceef2",
-    "sidebar_border": 0.06,
+    "sidebar_border": 0.0,
     "bar_alpha": 0.72,
     "bar_border": false,
     "nav": "pill",
@@ -144,10 +144,11 @@
       "rail_px": 72,
       "height": 42,
       "rail_height": 46,
-      "radius": 12,
+      "radius": 10,
       "hover": 0.07,
       "selected": 0.12,
-      "side_margin": 0,
+      "side_margin": 6,
+      "hide_divider": true,
       "slide": 0,
       "library_rows": true,
       "playlists_label": "Playlists",

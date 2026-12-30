@@ -3433,12 +3433,13 @@ impl eframe::App for App {
             // The logo's row is 32 points tall.
             // On macOS the window controls and sidebar toggle occupy the row above it.
             let below = if cfg!(target_os = "macos") { titlebar::HEIGHT as i8 } else { 0 };
-            let side_margin = egui::Margin { left: 14, right: 14, top: titlebar::top_margin(16, 32.0) + below, bottom: 16 };
-            let border = egui::Stroke::new(if app_style.sidebar_border > 0.0 { 1.0 } else { 0.0 }, theme::glass(app_style.sidebar_border));
             // With the Cutefish glass window buttons at the top left, the sidebar starts
-            // below them (its top margin is shortened): a shorter inner top and a panel
-            // moved down, so the buttons sit on the window behind it, not over its first row.
+            // below them, as Calendar's does: the buttons sit on the window's own
+            // background, above the first card, never over it.
             let rounds = titlebar::sidebar_buttons_left() && !cfg!(target_os = "macos");
+            let side_top: i8 = if rounds { 50 } else { titlebar::top_margin(16, 32.0) + below };
+            let side_margin = egui::Margin { left: 14, right: 14, top: side_top, bottom: 16 };
+            let border = egui::Stroke::new(if app_style.sidebar_border > 0.0 { 1.0 } else { 0.0 }, theme::glass(app_style.sidebar_border));
             // As wide as it's drawn: the rail's width once collapsed.
             let full_side = shell::sidebar_w(self, &ctx);
             let collapse = shell::sidebar_collapse(self, &ctx);
