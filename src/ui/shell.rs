@@ -521,32 +521,6 @@ fn cover_play_rect(cover: Rect) -> Rect {
     Rect::from_center_size(cover.center(), Vec2::splat(side))
 }
 
-/// The gaps around the sidebar's divider in a window too low for the usual ones.
-const LOW_GAP: f32 = 8.0;
-
-/// What fits of the signed-out sidebar's prompt.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct SignInRoom {
-    /// The gaps tighten and the divider above Settings goes, for the prompt to fit.
-    low: bool,
-    note: bool,
-    button: bool,
-}
-
-/// How the prompt fits in `room`, from under the sidebar's rows to above Settings and its
-/// divider (`divider_h`): its note (`note_h`, the gap after it included) and its button. The
-/// button comes first: it's what the prompt is for. `t`: how far the sidebar is folded to its rail.
-fn sign_in_room(room: f32, note_h: f32, button_h: f32, t: f32, divider_h: f32) -> SignInRoom {
-    // The rail has no note.
-    let note_h = if t < 0.5 { note_h } else { 0.0 };
-    let usual = room - 1.0 - 14.0 - (14.0 - 4.0 * t);
-    if usual >= note_h + button_h {
-        return SignInRoom { low: false, note: true, button: true };
-    }
-    let tight = room - 1.0 - 2.0 * LOW_GAP + divider_h;
-    SignInRoom { low: true, note: tight >= note_h + button_h, button: tight >= button_h }
-}
-
 /// The expanded sidebar's width where the theme sets none and it was never dragged (points).
 pub const SIDEBAR_W: f32 = 236.0;
 
@@ -701,8 +675,6 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let accent = app.accent_color();
     // Labels fade out over the first two thirds of collapsing (and back in late).
     let a = ((1.0 - t) * 1.5 - 0.5).clamp(0.0, 1.0);
-    // Content width when expanded: text keeps its truncation while the panel narrows.
-    let full_w = ui.available_width() + (sidebar_w(app, ui.ctx()) - rail_w) * t;
     // The icons sit `ICON_X` in, which centres them on the theme's rail; a rail made wider
     // (to clear macOS's window buttons) moves them over by half what it added, as it
     // collapses. On the floating sidebar the outer margins take 10 pt on the left and 4
@@ -772,13 +744,15 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let mut go_to: Option<Page> = None;
     let look = NavLook::of(app);
     let nav_h = if item.rail_labels { lerp(item.height..=item.rail_height.unwrap_or(item.height.max(62.0)), t) } else { lerp(item.height..=item.rail_height.unwrap_or(item.height), t) };
+    // The rail's highlight is a square: as tall as the row, but never wider than the
+    // rail's inner column (so its rounded edges are not clipped).
+    let rail_sq = nav_h.min(row_w);
     let p = app.page.clone();
     let logged_in = app.logged_in;
     let settings_open = app.settings_open;
     // Calendar's sidebar is content on the window's own colour, never a tinted strip:
     // the navigation rows sit in an inset rounded card (painted early, behind them) and
     // Settings in a card of its own at the foot, like Calendar's list cards.
-    let rows_card = ui.painter().add(egui::Shape::Noop);
     let settings_card = ui.painter().add(egui::Shape::Noop);
     let first_row: std::cell::Cell<Option<Rect>> = std::cell::Cell::new(None);
     let last_row: std::cell::Cell<Option<Rect>> = std::cell::Cell::new(None);
@@ -822,12 +796,16 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         // `side_margin` insets: so the icons line up with the menu button and the covers
         // (on the rail too, centred in their highlight there) (#440).
         let rect = rect.shrink2(vec2(item.side_margin, 0.0));
-        let fill_rect = if item.hover_zoom != 1.0 { Rect::from_center_size(rect.center(), rect.size() * (1.0 + (item.hover_zoom - 1.0) * h)) } else { rect };
+        // In the rail the highlight becomes a square, centred on the icon column (and the
+        // window buttons above it), never a tall rectangle.
+        let icon_cx = x0 + icon_x + item.slide * h;
+        let square = Rect::from_center_size(pos2(lerp(rect.center().x..=icon_cx, t), rect.center().y), vec2(lerp(rect.width()..=rail_sq, t), lerp(nav_h..=rail_sq, t)));
+        let fill_rect = if item.hover_zoom != 1.0 { Rect::from_center_size(square.center(), square.size() * (1.0 + (item.hover_zoom - 1.0) * h)) } else { square };
         let icon_fg = nav_bg(ui, look, fill_rect, h, s);
         if item.press > 0.0 && resp.is_pointer_button_down_on() {
-            ui.painter().rect_filled(rect, look.radius, theme::glass(item.press));
+            ui.painter().rect_filled(fill_rect, look.radius, theme::glass(item.press));
         }
-        widgets::focus_ring(ui, &resp, rect, look.radius);
+        widgets::focus_ring(ui, &resp, fill_rect, look.radius);
         let icon_fg = theme::with_alpha(icon_fg, lerp(idle..=1.0, (h + s).min(1.0)));
         let slid = item.slide * h;
         let icon_y = if under.is_some() { rect.center().y - 9.0 } else { rect.center().y };
@@ -849,27 +827,31 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             *go_to = Some(page);
         }
     };
-    nav(ui, icon::HOUSE, crate::tr!("settings-home"), Page::Home, matches!(p, Page::Home | Page::ListenAgain(_)), &mut go_to);
     let library_row = matches!(&p, Page::Library(tab) if matches!(tab, LibTab::Saved | LibTab::Albums | LibTab::Artists | LibTab::Songs | LibTab::History));
-    if item.library_rows {
-        nav(ui, icon::MUSIC, crate::tr!("nav-songs"), Page::Library(LibTab::Saved), p == Page::Library(LibTab::Saved), &mut go_to);
-        nav(ui, icon::DISC_3, crate::tr!("nav-albums"), Page::Library(LibTab::Albums), p == Page::Library(LibTab::Albums), &mut go_to);
-        nav(ui, icon::USERS, crate::tr!("nav-artists"), Page::Library(LibTab::Artists), p == Page::Library(LibTab::Artists), &mut go_to);
-        nav(ui, icon::HEART, crate::tr!("nav-liked-songs"), Page::Library(LibTab::Songs), p == Page::Library(LibTab::Songs), &mut go_to);
-        nav(ui, icon::HISTORY, crate::tr!("nav-history"), Page::Library(LibTab::History), p == Page::Library(LibTab::History), &mut go_to);
-    }
-    nav(ui, icon::COMPASS, crate::tr!("nav-explore"), Page::Explore, matches!(p, Page::Explore | Page::NewReleases | Page::Mood(_)), &mut go_to);
-    nav(ui, icon::LIBRARY, crate::tr!("nav-library"), Page::Library(LibTab::Playlists), matches!(p, Page::Library(_)) && !(item.library_rows && library_row), &mut go_to);
     let jam_label = match app.jam.member_count() {
         n if app.jam.active() && n > 0 => crate::tr!("jam-listening-count", count = n),
         _ => crate::tr!("nav-listen-together").to_owned(),
     };
-    nav(ui, icon::USERS, &jam_label, Page::Jam, p == Page::Jam, &mut go_to);
-    nav(ui, icon::CHART, crate::tr!("nav-recap"), Page::Recap, p == Page::Recap, &mut go_to);
-    if let (Some(first), Some(last)) = (first_row.get(), last_row.get()) {
-        let card = Rect::from_min_max(pos2(first.left(), first.top() - 6.0), pos2(first.right(), last.bottom() + 6.0));
-        ui.painter().set(rows_card, egui::Shape::rect_filled(card, card_radius, card_fill));
-    }
+    // The navigation rows sit in one inset rounded card, as Calendar's list cards do.
+    let draw_nav = |ui: &mut Ui, go_to: &mut Option<Page>| {
+        let rows_card = ui.painter().add(egui::Shape::Noop);
+        nav(ui, icon::HOUSE, crate::tr!("settings-home"), Page::Home, matches!(p, Page::Home | Page::ListenAgain(_)), go_to);
+        if item.library_rows {
+            nav(ui, icon::MUSIC, crate::tr!("nav-songs"), Page::Library(LibTab::Saved), p == Page::Library(LibTab::Saved), go_to);
+            nav(ui, icon::DISC_3, crate::tr!("nav-albums"), Page::Library(LibTab::Albums), p == Page::Library(LibTab::Albums), go_to);
+            nav(ui, icon::USERS, crate::tr!("nav-artists"), Page::Library(LibTab::Artists), p == Page::Library(LibTab::Artists), go_to);
+            nav(ui, icon::HEART, crate::tr!("nav-liked-songs"), Page::Library(LibTab::Songs), p == Page::Library(LibTab::Songs), go_to);
+            nav(ui, icon::HISTORY, crate::tr!("nav-history"), Page::Library(LibTab::History), p == Page::Library(LibTab::History), go_to);
+        }
+        nav(ui, icon::COMPASS, crate::tr!("nav-explore"), Page::Explore, matches!(p, Page::Explore | Page::NewReleases | Page::Mood(_)), go_to);
+        nav(ui, icon::LIBRARY, crate::tr!("nav-library"), Page::Library(LibTab::Playlists), matches!(p, Page::Library(_)) && !(item.library_rows && library_row), go_to);
+        nav(ui, icon::USERS, &jam_label, Page::Jam, p == Page::Jam, go_to);
+        nav(ui, icon::CHART, crate::tr!("nav-recap"), Page::Recap, p == Page::Recap, go_to);
+        if let (Some(first), Some(last)) = (first_row.get(), last_row.get()) {
+            let card = Rect::from_min_max(pos2(first.left(), first.top() - 6.0), pos2(first.right(), last.bottom() + 6.0));
+            ui.painter().set(rows_card, egui::Shape::rect_filled(card, card_radius, card_fill));
+        }
+    };
 
     let transferring = super::transfer::sidebar_visible(app, ui.input(|i| i.time));
     // A downloaded update (Restart), or for a packaged copy a new one that's out (its notes).
@@ -880,87 +862,66 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     };
     let ready = ready.filter(|v| app.update_dismissed.as_deref() != Some(v.as_str()));
     // Settings' row, however tall the theme makes it, the transfer card and the update's:
-    // the list ends above them rather than run under them.
+    // the scrolling list ends above them rather than run under them.
     // Each card is 6 pt and the gap egui leaves below its row, then the card: the transfer's
     // 58 pt, the update's 52.
     let card_h = |h: f32| 6.0 + ui.spacing().item_spacing.y + h;
-    let divider_h = if item.hide_divider { 0.0 } else { 1.0 + 16.0 + ui.spacing().item_spacing.y };
-    let bottom_h = nav_h + 8.0 + divider_h + if transferring { card_h(58.0) } else { 0.0 } + if ready.is_some() { card_h(52.0) } else { 0.0 };
-    // The Library page asks to sign in itself (all but Downloads, which needs no account): two
-    // prompts side by side would be one too many.
-    let asks = !app.logged_in && !matches!(&p, Page::Library(tab) if *tab != LibTab::Downloads);
-    let ask = asks.then(|| {
-        let note_h = widgets::galley_wrapped(ui, crate::tr!("nav-sign-in-playlists"), egui::TextStyle::Body.resolve(ui.style()), theme::text_dim(), ui.available_width(), usize::MAX).size().y;
-        sign_in_room(ui.available_height() - bottom_h - ui.spacing().item_spacing.y, note_h + ui.spacing().item_spacing.y + 8.0, if t < 0.5 { 38.0 } else { nav_h }, t, divider_h)
-    });
-    let low = ask.is_some_and(|a| a.low);
-    let (above, below) = if low { (LOW_GAP, LOW_GAP) } else { (14.0, 14.0 - 4.0 * t) };
-    let bottom_h = if low { bottom_h - divider_h } else { bottom_h };
-
-    ui.add_space(above);
-    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    // With nothing under it, the one above Settings is enough.
-    if !item.hide_divider && (app.logged_in || asks) {
-        ui.painter().rect_filled(line, 0.0, theme::glass(0.08));
-    }
-    ui.add_space(below);
-    let list_h = (ui.available_height() - bottom_h).max(0.0);
+    let footer_h = nav_h + 8.0 + (if item.hide_divider { 0.0 } else { 1.0 + 16.0 + ui.spacing().item_spacing.y }) + if transferring { card_h(58.0) } else { 0.0 } + if ready.is_some() { card_h(52.0) } else { 0.0 };
+    // One scroll for the whole sidebar body (navigation, playlists and the signed-out
+    // prompt), so nothing is trapped in a box of its own and everything scrolls when the
+    // window is too low; Settings stays at the foot.
+    let list_h = (ui.available_height() - footer_h).max(0.0);
     let bars = if t > 0.0 { egui::scroll_area::ScrollBarVisibility::AlwaysHidden } else { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded };
     ui.allocate_ui(vec2(ui.available_width(), list_h), |ui| {
-        if !app.logged_in {
-            // In a low window the note goes, then the button too rather than run under Settings.
-            let Some(ask) = ask.filter(|a| a.button) else { return };
-            // No taller than the room left (a scroll area is 64 pt at least, unless told otherwise).
-            // The note and the rail's icon scroll apart: the note's offset would clip the icon.
-            egui::ScrollArea::vertical().id_salt(("sidebar-sign-in", t < 0.5)).auto_shrink(false).min_scrolled_height(0.0).scroll_bar_visibility(bars).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("sidebar-body").auto_shrink(false).min_scrolled_height(0.0).scroll_bar_visibility(bars).show(ui, |ui| {
+            draw_nav(ui, &mut go_to);
+            ui.add_space(14.0);
+            if !item.hide_divider && logged_in {
+                let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                ui.painter().rect_filled(line, 0.0, theme::glass(0.08));
+                ui.add_space(14.0 - 4.0 * t);
+            }
+            if !app.logged_in {
                 // Too wide to squeeze: cross-fade the message and the rail's icon.
                 if t < 0.5 {
                     ui.multiply_opacity(1.0 - 2.0 * t);
-                    if ask.note {
-                        widgets::note(ui, crate::tr!("nav-sign-in-playlists"), egui::TextStyle::Body.resolve(ui.style()), theme::text_dim());
-                        ui.add_space(8.0);
-                    }
+                    widgets::note(ui, crate::tr!("nav-sign-in-playlists"), egui::TextStyle::Body.resolve(ui.style()), theme::text_dim());
+                    ui.add_space(8.0);
                     if widgets::pill(ui, crate::tr!("nav-sign-in"), Some(icon::CIRCLE_USER), false).clicked() {
                         app.start_sign_in(ui.ctx());
                     }
                 } else {
                     ui.multiply_opacity(2.0 * t - 1.0);
+                    let before = go_to.is_some();
                     nav(ui, icon::CIRCLE_USER, crate::tr!("nav-sign-in"), Page::Settings, false, &mut go_to);
-                    if go_to.is_some() {
+                    if !before && go_to.is_some() {
                         app.settings_tab = super::pages::SettingsTab::Account;
                         app.settings_page = true;
                     }
                 }
-            });
-            return;
-        }
-        // No room for the heading either: nothing, rather than a heading under Settings.
-        if list_h < 20.0 * (1.0 - t) + ui.spacing().item_spacing.y {
-            return;
-        }
-        // The heading folds away with the labels.
-        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0 * (1.0 - t)), Sense::hover());
-        if a > 0.0 {
-            let label = match item.playlists_label.as_str() {
-                "" | "PLAYLISTS" => crate::i18n::upper(crate::tr!("nav-playlists")),
-                "Playlists" => crate::tr!("nav-playlists").to_owned(),
-                custom => custom.to_owned(),
-            };
-            ui.painter().text(head.left_top(), Align2::LEFT_TOP, label, theme::semibold(11.5), theme::with_alpha(theme::text_faint(), a));
-            if item.playlists_plus && !collapsed {
-                let plus = Rect::from_center_size(pos2(head.right() - 10.0, head.top() + 7.0), Vec2::splat(22.0));
-                let resp = named(ui.interact(plus, ui.scope_id().with("new-playlist"), Sense::click()), crate::tr!("ui-new-playlist")).on_hover_text(crate::tr!("ui-new-playlist")).on_hover_cursor(egui::CursorIcon::PointingHand);
-                let color = if resp.hovered() { theme::text() } else { theme::text_faint() };
-                let stroke = egui::Stroke::new(1.6, theme::with_alpha(color, a));
-                ui.painter().line_segment([plus.center() - vec2(6.0, 0.0), plus.center() + vec2(6.0, 0.0)], stroke);
-                ui.painter().line_segment([plus.center() - vec2(0.0, 6.0), plus.center() + vec2(0.0, 6.0)], stroke);
-                if resp.clicked() {
-                    app.actions.push(Action::NewPlaylist(Vec::new()));
+                return;
+            }
+            // The heading folds away with the labels.
+            let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0 * (1.0 - t)), Sense::hover());
+            if a > 0.0 {
+                let label = match item.playlists_label.as_str() {
+                    "" | "PLAYLISTS" => crate::i18n::upper(crate::tr!("nav-playlists")),
+                    "Playlists" => crate::tr!("nav-playlists").to_owned(),
+                    custom => custom.to_owned(),
+                };
+                ui.painter().text(head.left_top() + vec2(6.0, 4.0), Align2::LEFT_TOP, label, theme::semibold(11.5), theme::with_alpha(theme::text_faint(), a));
+                if item.playlists_plus && !collapsed {
+                    let plus = Rect::from_center_size(pos2(head.right() - 10.0, head.top() + 10.0), Vec2::splat(22.0));
+                    let resp = named(ui.interact(plus, ui.scope_id().with("new-playlist"), Sense::click()), crate::tr!("ui-new-playlist")).on_hover_text(crate::tr!("ui-new-playlist")).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let color = if resp.hovered() { theme::text() } else { theme::text_faint() };
+                    let stroke = egui::Stroke::new(1.6, theme::with_alpha(color, a));
+                    ui.painter().line_segment([plus.center() - vec2(6.0, 0.0), plus.center() + vec2(6.0, 0.0)], stroke);
+                    ui.painter().line_segment([plus.center() - vec2(0.0, 6.0), plus.center() + vec2(0.0, 6.0)], stroke);
+                    if resp.clicked() {
+                        app.actions.push(Action::NewPlaylist(Vec::new()));
+                    }
                 }
             }
-        }
-        // No taller than the room left, however low the window.
-        egui::ScrollArea::vertical().id_salt("sidebar-pl").auto_shrink(false).min_scrolled_height(0.0).scroll_bar_visibility(bars).show(ui, |ui| {
             // Last launch's list until the library arrives.
             let Some(playlists) = app.library.as_ref().map(|l| &l.playlists).or(app.sidebar_cache.as_ref()) else {
                 // The spinner animates every frame: give up on a request that never answered.
@@ -984,14 +945,22 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             row_drag::scroll_targets(ui, &app.row_drag);
             let mut dropped = None;
             let shown = (0..playlists.len()).filter(|&i| !matches!(&playlists[i].target, Target::Playlist(id) if app.hidden.contains(id)));
+            // Playlists are ordinary sidebar rows, in a card of their own under the heading.
+            let pl_card = ui.painter().add(egui::Shape::Noop);
+            let mut pl_first: Option<Rect> = None;
+            let mut pl_last: Option<Rect> = None;
             for i in super::collections::pinned_first(&app.pinned, playlists, shown) {
                 let c = &playlists[i];
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
-                if !ui.is_rect_visible(rect) {
+                let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), nav_h), Sense::click());
+                if !ui.is_rect_visible(row) {
                     continue;
                 }
+                if pl_first.is_none() {
+                    pl_first = Some(row);
+                }
+                pl_last = Some(row);
                 let takes = matches!(&c.target, Target::Playlist(id) if id.starts_with("PL") || id == "LM");
-                let over = if takes { row_drag::target(ui, &mut app.row_drag, rect) } else { None };
+                let over = if takes { row_drag::target(ui, &mut app.row_drag, row) } else { None };
                 if let (Some(row_drag::Over::Dropped(t)), Target::Playlist(id)) = (&over, &c.target) {
                     dropped = Some((id.clone(), t.clone()));
                 }
@@ -1002,12 +971,12 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 let selected = !app.settings_open && matches!(&c.target, Target::Playlist(id) if app.page == Page::Playlist(id.clone()));
                 let active = widgets::active_state(ui, &c.target);
                 let pinned = matches!(&c.target, Target::Playlist(id) if app.pinned.contains(id));
-                // Under the nav's icons, which centre on their row on a labelled rail.
-                let img_x = if item.rail_labels && t > 0.5 { rect.shrink2(vec2(item.side_margin, 0.0)).center().x } else { rect.left() + icon_x };
-                let img = Rect::from_center_size(pos2(img_x, rect.center().y), Vec2::splat(36.0));
+                let x0 = row.left();
+                let icon_cx = x0 + icon_x;
+                let img = Rect::from_center_size(pos2(icon_cx, row.center().y), Vec2::splat(lerp(30.0..=34.0, t)));
                 // A click on the cover's middle plays the playlist without opening it (#633),
                 // as a card's cover does; the row itself still opens it everywhere else.
-                let play = (a > 0.0).then(|| cover_play_rect(img)).map(|at| {
+                let play = (a > 0.0 && t < 0.5).then(|| cover_play_rect(img)).map(|at| {
                     let name = format!("{} {}", crate::tr!("ui-play"), c.title);
                     let resp = named(ui.interact(at, ui.scope_id().with(("sidebar-play", i)), Sense::click()), &name);
                     widgets::context_popup(&resp).show(|ui| widgets::card_menu_contents(ui, c, false, Some(widgets::Side { pinned, hidden: false }), &mut app.actions));
@@ -1015,16 +984,23 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 });
                 let play_hovered = play.as_ref().is_some_and(|r| r.hovered());
                 let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || play_hovered, 0.15);
-                let play_on = if play.is_some() { theme::anim_bool(ui.ctx(), resp.id.with("play"), resp.hovered() || play_hovered, 0.12) } else { 0.0 };
-                let base_fill = if selected { 0.08 } else if active.is_some() { 0.06 } else { 0.0 };
-                ui.painter().rect_filled(rect, theme::corner(8.0), theme::glass(0.05 * h + base_fill));
-                if active.is_some() {
-                    let bar = Rect::from_min_max(pos2(rect.left() + 1.0, rect.top() + 11.0), pos2(rect.left() + 4.0, rect.bottom() - 11.0));
-                    ui.painter().rect_filled(bar, 1.5, accent);
+                let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.2);
+                let rect = row.shrink2(vec2(item.side_margin, 0.0));
+                // The same rounded row highlight as the nav rows, and the same square one
+                // in the rail.
+                let fill_rect = Rect::from_center_size(
+                    pos2(lerp(rect.center().x..=icon_cx, t), rect.center().y),
+                    vec2(lerp(rect.width()..=rail_sq, t), lerp(nav_h..=rail_sq, t)),
+                );
+                let fill_rect = if item.hover_zoom != 1.0 { Rect::from_center_size(fill_rect.center(), fill_rect.size() * (1.0 + (item.hover_zoom - 1.0) * h)) } else { fill_rect };
+                let _ = nav_bg(ui, look, fill_rect, h, s);
+                if item.press > 0.0 && resp.is_pointer_button_down_on() {
+                    ui.painter().rect_filled(fill_rect, look.radius, theme::glass(item.press));
                 }
+                widgets::focus_ring(ui, &resp, fill_rect, look.radius);
                 if matches!(over, Some(row_drag::Over::Held)) {
-                    ui.painter().rect_filled(rect, theme::corner(8.0), theme::with_alpha(accent, 0.18));
-                    ui.painter().rect_stroke(rect, theme::corner(8.0), egui::Stroke::new(1.5, accent), egui::StrokeKind::Inside);
+                    ui.painter().rect_filled(fill_rect, look.radius, theme::with_alpha(accent, 0.18));
+                    ui.painter().rect_stroke(fill_rect, look.radius, egui::Stroke::new(1.5, accent), egui::StrokeKind::Inside);
                 }
                 // Right-click: the menu a playlist's card has.
                 widgets::context_popup(&resp).show(|ui| widgets::card_menu_contents(ui, c, false, Some(widgets::Side { pinned, hidden: false }), &mut app.actions));
@@ -1032,9 +1008,10 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     Target::Album(id) | Target::Playlist(id) => widgets::paint_list_cover(ui, img, &c.thumbs, id, theme::thumb_radius(), 1.0),
                     _ => paint_cover(ui, img, &c.thumbs, theme::thumb_radius(), 1.0),
                 }
+                let play_on = if play.is_some() { theme::anim_bool(ui.ctx(), resp.id.with("play"), resp.hovered() || play_hovered, 0.12) } else { 0.0 };
                 // Active playlist scrim + equalizer bars so it stays visible even when the accent
                 // matches the text color (e.g. Dynamic Background) or when the sidebar is collapsed.
-                let scrim = (if active.is_some() { 0.55_f32 } else { 0.0 }).max(0.45 * play_on);
+                let scrim = (if active.is_some() { 0.45_f32 } else { 0.0 }).max(0.45 * play_on);
                 if scrim > 0.0 {
                     ui.painter().rect_filled(img, theme::thumb_radius(), theme::shade(scrim));
                 }
@@ -1044,30 +1021,24 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 // Pinned: a badge on the cover's corner, on the rail too.
                 if pinned {
                     let at = img.right_bottom() - vec2(1.0, 1.0);
-                    ui.painter().circle_filled(at, 8.0, theme::shade(0.8));
-                    widgets::icon_turned(ui, at, icon::PIN, 10.0, Color32::WHITE, PIN_TILT);
+                    ui.painter().circle_filled(at, 7.0, theme::shade(0.8));
+                    widgets::icon_turned(ui, at, icon::PIN, 9.0, Color32::WHITE, PIN_TILT);
                 }
-                // Still, even while it plays: the sidebar is nearly always on screen, and moving
-                // bars would hold the whole window at their higher frame rate.
                 if active.is_some() && play_on < 1.0 {
                     let eq_col = theme::with_alpha(Color32::WHITE, 1.0 - play_on);
-                    widgets::equalizer(ui, img.shrink(10.0), ui.input(|i| i.time), false, eq_col);
+                    widgets::equalizer(ui, img.shrink(8.0), ui.input(|i| i.time), false, eq_col);
                 }
                 if play_on > 0.0 {
-                    widgets::play_triangle(ui, img.center(), 7.0, theme::with_alpha(Color32::WHITE, play_on));
+                    widgets::play_triangle(ui, img.center(), 6.5, theme::with_alpha(Color32::WHITE, play_on));
                 }
                 if a > 0.0 {
-                    let w = full_w - 58.0;
+                    let room = row.right() - item.side_margin - 10.0 - (x0 + 48.0);
+                    let font = if selected { theme::semibold(15.0) } else { theme::regular(15.0) };
+                    let fg_row = theme::lerp_color(theme::text_dim(), theme::text(), (h + s).min(1.0));
                     // The one the queue was started from, while it plays from it: in the accent,
                     // as the playing song's row is (#486).
-                    let title_col = if active.is_some() { accent } else { theme::text() };
-                    text_at(ui, pos2(img.right() + 10.0, rect.top() + 7.0), &c.title, theme::semibold(13.5), theme::with_alpha(title_col, a), w);
-                    // A playlist kept downloaded: marked at the start of its subtitle.
-                    let mark_w = if widgets::kept_downloaded(ui, &c.target) { widgets::DOWNLOAD_MARK_W } else { 0.0 };
-                    if mark_w > 0.0 {
-                        widgets::download_mark(ui, img.right() + 10.0, rect.top() + 33.0, a);
-                    }
-                    text_at(ui, pos2(img.right() + 10.0 + mark_w, rect.top() + 26.0), &c.subtitle, theme::regular(12.0), theme::with_alpha(theme::text_dim(), a), w - mark_w);
+                    let title_col = if active.is_some() { accent } else { fg_row };
+                    text_at(ui, pos2(x0 + 48.0, rect.center().y - 9.5), &c.title, font, theme::with_alpha(title_col, a * lerp(idle..=1.0, (h + s).min(1.0))), room);
                 }
                 // The first click opens it; a double click plays it too, as its menu's Play does.
                 // Only if the first click was on it: the list can change between the two. The
@@ -1087,6 +1058,10 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     app.actions.push(Action::Open(c.target.clone()));
                 }
             }
+            if let (Some(first), Some(last)) = (pl_first, pl_last) {
+                let card = Rect::from_min_max(pos2(first.left(), first.top() - 6.0), pos2(first.right(), last.bottom() + 6.0));
+                ui.painter().set(pl_card, egui::Shape::rect_filled(card, card_radius, card_fill));
+            }
             match dropped {
                 Some((id, t)) if id == "LM" => {
                     app.actions.push(Action::Like(t, true));
@@ -1097,7 +1072,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             }
         });
     });
-    if !item.hide_divider && !low {
+    if !item.hide_divider {
         ui.add_space(8.0);
         let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
         ui.painter().rect_filled(line, 0.0, theme::glass(0.08));
