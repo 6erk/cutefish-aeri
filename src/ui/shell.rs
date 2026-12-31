@@ -1478,19 +1478,36 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         } else {
             widgets::fill_rounded(ui, rect, box_r, fill);
         }
+        // The outline follows the fill's own shape: a pill stays a pill, and a
+        // squircle gets a squircle outline. Drawing a circular stroke over a
+        // squircle fill made the search bar show a second, square-ish ring.
+        let round_corners = sl.attached && suggesting;
+        let stroke_box = |ui: &Ui, rect: Rect, radius: f32, stroke: egui::Stroke| {
+            if round_corners {
+                ui.painter().rect_stroke(rect, corners, stroke, egui::StrokeKind::Inside);
+            } else {
+                widgets::stroke_rounded(ui, rect, radius, stroke);
+            }
+        };
         let edge = box_look.search_border.max(0.25 * focus);
         if edge > 0.0 {
-            ui.painter().rect_stroke(rect, corners, egui::Stroke::new(1.0, theme::glass(edge)), egui::StrokeKind::Inside);
+            stroke_box(ui, rect, box_r, egui::Stroke::new(1.0, theme::glass(edge)));
         }
         let focus_color = crate::preset::colour_or(&sl.focus_color, app.accent_color());
         if let Some(c) = focus_color.filter(|_| focus > 0.0) {
             if sl.underline {
                 ui.painter().hline(rect.shrink2(vec2(box_r, 0.0)).x_range(), rect.bottom() - 1.0, egui::Stroke::new(2.0, theme::with_alpha(c, focus)));
             } else {
-                ui.painter().rect_stroke(rect, corners, egui::Stroke::new(1.0, theme::with_alpha(c, focus)), egui::StrokeKind::Inside);
+                stroke_box(ui, rect, box_r, egui::Stroke::new(1.0, theme::with_alpha(c, focus)));
             }
             if sl.focus_ring > 0.0 {
-                ui.painter().rect_stroke(rect.expand(sl.focus_ring), box_r + sl.focus_ring, egui::Stroke::new(sl.focus_ring, theme::with_alpha(c, 0.3 * focus)), egui::StrokeKind::Inside);
+                let ring = rect.expand(sl.focus_ring);
+                let ring_r = box_r + sl.focus_ring;
+                if round_corners {
+                    ui.painter().rect_stroke(ring, ring_r, egui::Stroke::new(sl.focus_ring, theme::with_alpha(c, 0.3 * focus)), egui::StrokeKind::Inside);
+                } else {
+                    widgets::stroke_rounded(ui, ring, ring_r, egui::Stroke::new(sl.focus_ring, theme::with_alpha(c, 0.3 * focus)));
+                }
             }
         }
         let search_icon = if sl.accent_icon { app.accent_color() } else { theme::text_dim() };

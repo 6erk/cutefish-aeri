@@ -631,12 +631,30 @@ pub fn focus_ring(ui: &Ui, resp: &Response, rect: Rect, radius: f32) {
     }
 }
 
-/// A rounded rect in the theme's corners: a squircle where it has them.
+/// True when `radius` rounds a box all the way into a pill or circle. Those
+/// keep circular ends even when the theme has squircles: a superellipse with
+/// r = height/2 is not a pill, and its outline would cut across the round fill.
+pub fn is_pill(rect: Rect, radius: f32) -> bool {
+    radius >= rect.width().min(rect.height()) / 2.0 - 0.01
+}
+
+/// A rounded rect in the theme's corners: a squircle where it has them,
+/// except for pills and circles, which stay perfectly round.
 pub fn fill_rounded(ui: &Ui, rect: Rect, radius: f32, fill: Color32) {
-    if crate::preset::active().app.squircle && radius >= 4.0 {
+    if crate::preset::active().app.squircle && radius >= 4.0 && !is_pill(rect, radius) {
         ui.painter().add(egui::Shape::convex_polygon(squircle(rect, radius), fill, egui::Stroke::NONE));
     } else {
         ui.painter().rect_filled(rect, radius, fill);
+    }
+}
+
+/// The outline that matches `fill_rounded`: a squircle where the fill is one,
+/// otherwise (and always for pills and circles) an ordinary rounded rect.
+pub fn stroke_rounded(ui: &Ui, rect: Rect, radius: f32, stroke: egui::Stroke) {
+    if crate::preset::active().app.squircle && radius >= 4.0 && !is_pill(rect, radius) {
+        ui.painter().add(egui::Shape::closed_line(squircle(rect, radius), stroke));
+    } else {
+        ui.painter().rect_stroke(rect, radius, stroke, egui::StrokeKind::Inside);
     }
 }
 
